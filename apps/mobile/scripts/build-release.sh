@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Build and sign the release APK. Local only — never in CI, the signing key
-# must not be readable there.
+# Build and sign the release APK. Locally and in CI; the signing material
+# comes from the RB_SIGNING_ENV file (in CI the release workflow decodes it
+# from repository secrets).
 #
 #   scripts/build-release.sh [--version-code N] [--out <dir>] [--clean] [--abi-suffix]
 #

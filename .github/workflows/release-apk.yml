@@ -4,9 +4,12 @@ name: Build release APK
 # pushed. Can also be run manually (workflow_dispatch) — in that case the APK
 # is available as a workflow artifact only.
 #
-# Release builds are signed with the repo's default (debug) key, matching
-# scripts/android-build.sh — see scripts/build-release.sh for properly signed
-# builds.
+# Release builds are signed with the project's release key, decoded from
+# repository secrets — the same key that signed earlier releases, so the APK
+# installs over them (scripts/build-release.sh verifies the signer
+# certificate against release-signer.sha256). versionName and versionCode are
+# derived from the pushed tag. The workflow fails closed when the signing
+# secrets are missing.
 
 on:
   workflow_dispatch:
@@ -50,16 +53,50 @@ jobs:
             "platform-tools" "platforms;android-36" "build-tools;36.0.0" \
             "ndk;27.1.12297006" "cmake;3.22.1"
 
-      - name: Ensure debug keystore (release signs with debug key)
+      - name: Derive version from tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          TAG_NAME: ${{ github.ref_name }}
         run: |
-          mkdir -p ~/.android
-          if [ ! -f ~/.android/debug.keystore ]; then
-            keytool -genkeypair -v \
-              -keystore ~/.android/debug.keystore \
-              -storepass android -alias androiddebugkey -keypass android \
-              -keyalg RSA -keysize 2048 -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
+          VERSION="${TAG_NAME#v}"
+          IFS='.' read -r MAJ MIN PATCH _ <<<"$VERSION"
+          PATCH="${PATCH%%[!0-9]*}"
+          : "${MIN:=0}" "${PATCH:=0}"
+          case "$MAJ$MIN$PATCH" in
+            *[!0-9]*|'') echo "::error::Tag '$TAG_NAME' is not v<MAJOR>.<MINOR>.<PATCH>" >&2; exit 1 ;;
+          esac
+          echo "ANDROID_VERSION_NAME=$VERSION" >> "$GITHUB_ENV"
+          # Monotonic across 2.2.x/2.3.x/3.x and above the pre-2.2 manual codes (<=5).
+          echo "ANDROID_VERSION_CODE=$(( MAJ * 1000000 + MIN * 1000 + PATCH ))" >> "$GITHUB_ENV"
+
+      - name: Restore release signing key
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_STORE_PASSWORD }}
+          ANDROID_KEYSTORE_KEY_ALIAS: ${{ secrets.ANDROID_KEYSTORE_KEY_ALIAS }}
+          ANDROID_KEYSTORE_KEY_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_KEY_PASSWORD }}
+        run: |
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ] || [ -z "$ANDROID_KEYSTORE_STORE_PASSWORD" ] \
+             || [ -z "$ANDROID_KEYSTORE_KEY_ALIAS" ] || [ -z "$ANDROID_KEYSTORE_KEY_PASSWORD" ]; then
+            echo "::error::Release signing secrets are not set on this repository." >&2
+            echo "::error::Set ANDROID_KEYSTORE_BASE64 (base64 of the release keystore that signed" >&2
+            echo "::error::2.0.0-2.1.1 — the same key, so the update installs over them), plus" >&2
+            echo "::error::ANDROID_KEYSTORE_STORE_PASSWORD, ANDROID_KEYSTORE_KEY_ALIAS and" >&2
+            echo "::error::ANDROID_KEYSTORE_KEY_PASSWORD." >&2
+            exit 1
           fi
+          SIGN_DIR="$RUNNER_TEMP/rb-release-signing"
+          mkdir -p "$SIGN_DIR"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$SIGN_DIR/release.keystore"
+          chmod 600 "$SIGN_DIR/release.keystore"
+          {
+            echo "export RB_RELEASE_STORE_FILE='$SIGN_DIR/release.keystore'"
+            printf 'export RB_RELEASE_STORE_PASSWORD=%q\n' "$ANDROID_KEYSTORE_STORE_PASSWORD"
+            printf 'export RB_RELEASE_KEY_ALIAS=%q\n' "$ANDROID_KEYSTORE_KEY_ALIAS"
+            printf 'export RB_RELEASE_KEY_PASSWORD=%q\n' "$ANDROID_KEYSTORE_KEY_PASSWORD"
+          } > "$SIGN_DIR/rb-signing.env"
+          chmod 600 "$SIGN_DIR/rb-signing.env"
+          echo "RB_SIGNING_ENV=$SIGN_DIR/rb-signing.env" >> "$GITHUB_ENV"
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -67,13 +104,15 @@ jobs:
       - name: Build release APK
         env:
           APP_ENV: production
-        run: bash apps/mobile/scripts/android-build.sh release
+        run: bash apps/mobile/scripts/build-release.sh
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: multica-release-apk
-          path: apps/mobile/android/app/build/outputs/apk/release/*.apk
+          path: |
+            apps/mobile/build/release-apk/*.apk
+            apps/mobile/build/release-apk/*.sha256
           if-no-files-found: error
 
       - name: Create GitHub release
@@ -83,7 +122,9 @@ jobs:
           name: Multica (Unofficial) ${{ github.ref_name }}
           body: |
             Release APK built from this fork's main.
-            Signed with a debug key (sideloadable; uninstall any previous copy signed with a different key first).
-          files: apps/mobile/android/app/build/outputs/apk/release/*.apk
+            Signed with the project's release key — install over the existing app; it keeps your server, sign-in and settings.
+          files: |
+            apps/mobile/build/release-apk/*.apk
+            apps/mobile/build/release-apk/*.sha256
           make_latest: true
           generate_release_notes: true
