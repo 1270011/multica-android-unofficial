@@ -8,16 +8,6 @@ import navigationEn from "@/locales/en/navigation.json";
 import projectsEn from "@/locales/en/projects.json";
 import settingsEn from "@/locales/en/settings.json";
 import workspaceEn from "@/locales/en/workspace.json";
-import authDe from "@/locales/de/auth.json";
-import chatDe from "@/locales/de/chat.json";
-import commonDe from "@/locales/de/common.json";
-import editorDe from "@/locales/de/editor.json";
-import inboxDe from "@/locales/de/inbox.json";
-import issuesDe from "@/locales/de/issues.json";
-import navigationDe from "@/locales/de/navigation.json";
-import projectsDe from "@/locales/de/projects.json";
-import settingsDe from "@/locales/de/settings.json";
-import workspaceDe from "@/locales/de/workspace.json";
 import authZh from "@/locales/zh-Hans/auth.json";
 import chatZh from "@/locales/zh-Hans/chat.json";
 import commonZh from "@/locales/zh-Hans/common.json";
@@ -28,6 +18,16 @@ import navigationZh from "@/locales/zh-Hans/navigation.json";
 import projectsZh from "@/locales/zh-Hans/projects.json";
 import settingsZh from "@/locales/zh-Hans/settings.json";
 import workspaceZh from "@/locales/zh-Hans/workspace.json";
+import authZhHant from "@/locales/zh-Hant/auth.json";
+import chatZhHant from "@/locales/zh-Hant/chat.json";
+import commonZhHant from "@/locales/zh-Hant/common.json";
+import editorZhHant from "@/locales/zh-Hant/editor.json";
+import inboxZhHant from "@/locales/zh-Hant/inbox.json";
+import issuesZhHant from "@/locales/zh-Hant/issues.json";
+import navigationZhHant from "@/locales/zh-Hant/navigation.json";
+import projectsZhHant from "@/locales/zh-Hant/projects.json";
+import settingsZhHant from "@/locales/zh-Hant/settings.json";
+import workspaceZhHant from "@/locales/zh-Hant/workspace.json";
 
 export const resources = {
   en: {
@@ -42,18 +42,6 @@ export const resources = {
     settings: settingsEn,
     workspace: workspaceEn,
   },
-  de: {
-    auth: authDe,
-    chat: chatDe,
-    common: commonDe,
-    editor: editorDe,
-    inbox: inboxDe,
-    issues: issuesDe,
-    navigation: navigationDe,
-    projects: projectsDe,
-    settings: settingsDe,
-    workspace: workspaceDe,
-  },
   "zh-Hans": {
     auth: authZh,
     chat: chatZh,
@@ -65,5 +53,17 @@ export const resources = {
     projects: projectsZh,
     settings: settingsZh,
     workspace: workspaceZh,
+  },
+  "zh-Hant": {
+    auth: authZhHant,
+    chat: chatZhHant,
+    common: commonZhHant,
+    editor: editorZhHant,
+    inbox: inboxZhHant,
+    issues: issuesZhHant,
+    navigation: navigationZhHant,
+    projects: projectsZhHant,
+    settings: settingsZhHant,
+    workspace: workspaceZhHant,
   },
 } as const;

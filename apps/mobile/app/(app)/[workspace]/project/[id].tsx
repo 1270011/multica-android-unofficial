@@ -15,6 +15,7 @@
  */
 import { useCallback } from "react";
 import {
+  ActionSheetIOS,
   ActivityIndicator,
   Alert,
   Linking,
@@ -22,7 +23,6 @@ import {
   ScrollView,
   View,
 } from "react-native";
-import { showActionSheet } from "@/lib/action-sheet";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Stack, router, useLocalSearchParams } from "expo-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -36,8 +36,10 @@ import { ProjectResourcesSection } from "@/components/project/project-resources-
 import {
   projectDetailOptions,
   projectResourcesOptions,
-  projectScreenQueryKeys,
 } from "@/data/queries/projects";
+import { canDeleteProject } from "@multica/core/projects/deletion-permissions";
+import { agentListOptions } from "@/data/queries/agents";
+import { memberListOptions } from "@/data/queries/members";
 import { issueKeys } from "@/data/queries/issue-keys";
 import { useDeleteProject } from "@/data/mutations/projects";
 import { pinListOptions } from "@/data/queries/pins";
@@ -46,10 +48,6 @@ import { useAuthStore } from "@/data/auth-store";
 import { useProjectRealtime } from "@/data/realtime/use-project-realtime";
 import { useWorkspaceStore } from "@/data/workspace-store";
 import { useT } from "@/lib/i18n";
-import { webProjectUrl } from "@/lib/web-links";
-import { getWebBaseUrl } from "@/data/server-config-store";
-import { guardedRefresh } from "@/lib/refresh-guard";
-import { useRefreshOnFocus } from "@/lib/use-refresh-on-focus";
 
 export default function ProjectDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -63,23 +61,16 @@ export default function ProjectDetail() {
   // Per-record realtime — when another client deletes the project we're
   // viewing, pop back so the user isn't stranded on a 404.
   useProjectRealtime(id, () => router.back());
-  // Parked in the back stack, a reconnect only marks these stale; they
-  // refetch here when the screen regains focus.
-  useRefreshOnFocus(projectScreenQueryKeys(wsId, id));
 
-  const onRefresh = useCallback(
-    () =>
-      guardedRefresh(async () => {
-        await Promise.all([
-          detail.refetch(),
-          qc.invalidateQueries({ queryKey: projectResourcesOptions(wsId, id).queryKey }),
-          qc.invalidateQueries({
-            queryKey: [...issueKeys.list(wsId), "byProject", id],
-          }),
-        ]);
+  const onRefresh = useCallback(async () => {
+    await Promise.all([
+      detail.refetch(),
+      qc.invalidateQueries({ queryKey: projectResourcesOptions(wsId, id).queryKey }),
+      qc.invalidateQueries({
+        queryKey: [...issueKeys.list(wsId), "byProject", id],
       }),
-    [detail, qc, wsId, id],
-  );
+    ]);
+  }, [detail, qc, wsId, id]);
 
   const project = detail.data;
 
@@ -88,6 +79,10 @@ export default function ProjectDetail() {
   const projectMissing = !project || project.id === "";
 
   const userId = useAuthStore((s) => s.user?.id ?? null);
+  const { data: members = [] } = useQuery(memberListOptions(wsId));
+  const { data: agents = [] } = useQuery(agentListOptions(wsId, { includeArchived: true }));
+  const role = members.find((m) => m.user_id === userId)?.role ?? null;
+  const canDelete = !!project && canDeleteProject(project, userId, role, agents);
   const { data: pins } = useQuery(pinListOptions(wsId, userId));
   const isPinned =
     !!project &&
@@ -100,10 +95,10 @@ export default function ProjectDetail() {
 
   const onPressMore = () => {
     if (!project) return;
-    const wsUrl = webProjectUrl(getWebBaseUrl(), wsSlug, id);
+    const wsUrl = process.env.EXPO_PUBLIC_WEB_URL;
     const actions = ["cancel", isPinned ? "unpin" : "pin", "edit"];
     if (wsUrl) actions.push("open_web");
-    actions.push("delete");
+    if (canDelete) actions.push("delete");
     const options = actions.map((action) =>
       action === "cancel"
         ? t("common:actions.cancel")
@@ -117,12 +112,12 @@ export default function ProjectDetail() {
                 ? t("menu.open_web")
                 : t("common:actions.delete"),
     );
-    const destructiveIndex = options.length - 1;
-    showActionSheet(
+    const destructiveIndex = actions.indexOf("delete");
+    ActionSheetIOS.showActionSheetWithOptions(
       {
         options,
         cancelButtonIndex: 0,
-        destructiveButtonIndex: destructiveIndex,
+        destructiveButtonIndex: destructiveIndex >= 0 ? destructiveIndex : undefined,
       },
       (i) => {
         const action = actions[i];
@@ -139,10 +134,10 @@ export default function ProjectDetail() {
           return;
         }
         if (action === "open_web" && wsUrl) {
-          Linking.openURL(wsUrl);
+          Linking.openURL(`${wsUrl}/${wsSlug}/projects/${id}`);
           return;
         }
-        if (i === destructiveIndex) {
+        if (action === "delete" && canDelete) {
           onDelete();
         }
       },

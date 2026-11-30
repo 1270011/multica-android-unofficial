@@ -4,7 +4,7 @@
  * the "extract body, route owns shell" rationale.
  */
 import { Pressable, ScrollView, View } from "react-native";
-import { Ionicons } from "@/components/ui/ionicons";
+import { Ionicons } from "@expo/vector-icons";
 import { useColorScheme } from "nativewind";
 import type { ProjectPriority } from "@multica/core/types";
 import { Text } from "@/components/ui/text";

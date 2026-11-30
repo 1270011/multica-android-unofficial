@@ -3,7 +3,7 @@
  * enum values. See status-picker-body.tsx for the split rationale.
  */
 import { Pressable, ScrollView, View } from "react-native";
-import { Ionicons } from "@/components/ui/ionicons";
+import { Ionicons } from "@expo/vector-icons";
 import { useColorScheme } from "nativewind";
 import type { IssuePriority } from "@multica/core/types";
 import { Text } from "@/components/ui/text";
@@ -22,8 +22,7 @@ const PRIORITY_OPTIONS: IssuePriority[] = [
 ];
 
 interface Props {
-  /** null: no check mark (batch selection with mixed values). */
-  value: IssuePriority | null;
+  value: IssuePriority;
   onChange: (next: IssuePriority) => void;
 }
 

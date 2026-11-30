@@ -26,7 +26,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useQueries } from "@tanstack/react-query";
 import { router } from "expo-router";
-import { Ionicons } from "@/components/ui/ionicons";
+import { Ionicons } from "@expo/vector-icons";
 import type {
   Issue,
   IssueStatusCategory,
@@ -50,7 +50,6 @@ import { issueColumnCategory } from "@/lib/issue-status";
 import { useIssueStatuses } from "@/lib/use-issue-statuses";
 import { projectStatusLabel } from "@/lib/project-status";
 import { buildSearchRows, type RowItem } from "@/lib/search-rows";
-import { IssueIdentifier } from "@/components/issue/issue-identifier";
 
 const DEBOUNCE_MS = 300;
 const ISSUE_LIMIT = 20;
@@ -66,9 +65,7 @@ const SEARCH_HEADER_LABELS: Record<string, string> = {
   "h-cancelled": "issues:status.cancelled",
 };
 
-// =====================================================
 // HighlightText — mobile port of web's HighlightText
-// =====================================================
 // Web uses an HTML <mark> which doesn't exist in RN, so we segment the
 // string ourselves and wrap matched parts in a styled <Text>. Same regex
 // escape + case-insensitive substring match as
@@ -126,9 +123,7 @@ function HighlightText({
   );
 }
 
-// =====================================================
 // Row item types — drives the single FlatList render
-// =====================================================
 // RowItem + buildSearchRows live in lib/search-rows.ts so the ordering rules
 // (including the cancelled partition) are testable without mounting the screen.
 
@@ -186,7 +181,9 @@ function SearchIssueRow({ item, query, slug }: SearchIssueRowProps) {
           size={14}
         />
         <PriorityIcon priority={item.priority} size={14} />
-        <IssueIdentifier identifier={item.identifier} />
+        <Text className="text-xs text-muted-foreground shrink-0 w-16">
+          {item.identifier}
+        </Text>
         <View className="flex-1">
           <HighlightText
             text={item.title}
@@ -289,7 +286,9 @@ function RecentRow({ item, slug }: RecentRowProps) {
           icon={iconOf(item.status)} color={colorOf(item.status)}
           size={14}
         />
-        <IssueIdentifier identifier={item.identifier} />
+        <Text className="text-xs text-muted-foreground shrink-0 w-16">
+          {item.identifier}
+        </Text>
         <Text className="flex-1 text-sm text-foreground" numberOfLines={1}>
           {item.title}
         </Text>
@@ -301,9 +300,7 @@ function RecentRow({ item, slug }: RecentRowProps) {
   );
 }
 
-// =====================================================
 // Screen
-// =====================================================
 
 interface SearchResultsState {
   issues: SearchIssueResult[];
@@ -452,12 +449,7 @@ export default function SearchModal() {
           <Ionicons name="search" size={20} color="#71717a" />
           <TextInput
             value={query}
-            // Multiline so a long placeholder wraps instead of being cut at
-            // 200 % font; Enter still submits and
-            // line breaks never reach the query.
-            onChangeText={(text) => handleChange(text.replace(/\n/g, " "))}
-            multiline
-            submitBehavior="blurAndSubmit"
+            onChangeText={handleChange}
             placeholder={t("list.search_placeholder")}
             placeholderTextColor="#a1a1aa"
             autoFocus
@@ -465,10 +457,7 @@ export default function SearchModal() {
             autoCapitalize="none"
             returnKeyType="search"
             clearButtonMode="while-editing"
-            // Inline fontSize, no Tailwind text-* (its lineHeight clips the
-            // placeholder at 200 % font; see components/ui/text-field).
-            style={{ fontSize: 16, includeFontPadding: false, textAlignVertical: "center" }}
-            className="flex-1 min-h-10 text-foreground"
+            className="flex-1 text-base text-foreground"
           />
         </View>
 
@@ -487,7 +476,7 @@ export default function SearchModal() {
             ) : trimmedQuery && !hasResults ? (
               <View className="items-center justify-center py-12 px-6">
                 <Text className="text-sm text-muted-foreground text-center">
-                  No results for &ldquo;{trimmedQuery}&rdquo;
+                  {t("list.search_no_results", { query: trimmedQuery })}
                 </Text>
               </View>
             ) : null

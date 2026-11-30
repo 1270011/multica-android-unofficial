@@ -11,8 +11,13 @@
  *   - chat:done                 → patch messages inline + refresh pendingTask
  *   - chat:quick_actions        → patch the async quick-actions supplement
  *                                  onto the assistant message
- *   - task:queued / dispatch    → seed / promote pendingTask
+ *   - task:queued               → refresh pendingTask, and messages
+ *                                  unless the turn's message is already
+ *                                  cached (a re-queued steer moves its
+ *                                  message to a new turn)
+ *   - task:dispatch             → promote pendingTask
  *   - task:cancelled            → refresh pendingTask + messages
+ *   - chat:cancel_finalized     → refresh the durable cancellation outcome
  *   - task:completed            → no-op for messages (chat:done already
  *                                  wrote the assistant message); just
  *                                  refresh pendingTask
@@ -24,7 +29,6 @@
  *   - reconnect                 → invalidate this session's messages +
  *                                  pendingTask
  */
-import { useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { chatKeys } from "@/data/queries/chat";
 import { useWSSubscriptions } from "@/lib/use-ws-subscriptions";
@@ -42,12 +46,6 @@ export function useChatSessionRealtime(
   onSessionDeleted?: () => void,
 ) {
   const qc = useQueryClient();
-  // The chat screen passes `onSessionDeleted` inline, so its identity changes
-  // on every render. Read it through a ref instead of listing it in the deps,
-  // which re-subscribed on every render (same pattern as in
-  // use-issue-realtime).
-  const onSessionDeletedRef = useRef(onSessionDeleted);
-  onSessionDeletedRef.current = onSessionDeleted;
 
   useWSSubscriptions(
     (ws) => {
@@ -94,6 +92,13 @@ export function useChatSessionRealtime(
           invalidatePendingTask(qc, sessionId);
           qc.invalidateQueries({ queryKey: chatKeys.messages(sessionId) });
         }),
+        // Revocation arms durable chat settlement in its transaction. The
+        // outcome may arrive after task:cancelled (including after an offline
+        // daemon's ack), so refresh again when the authoritative row is ready.
+        ws.on("chat:cancel_finalized", (payload) => {
+          if (!isMine(payload)) return;
+          invalidateMine();
+        }),
         ws.on("task:completed", (payload) => {
           if (!isMine(payload)) return;
           invalidatePendingTask(qc, sessionId);
@@ -107,7 +112,7 @@ export function useChatSessionRealtime(
         }),
         ws.on("chat:session_deleted", (payload) => {
           if (!isMine(payload)) return;
-          onSessionDeletedRef.current?.();
+          onSessionDeleted?.();
         }),
         // Live execution trace for any task firing under this chat session.
         // Per-record gate: `chat_session_id` is optional on the payload
@@ -122,6 +127,6 @@ export function useChatSessionRealtime(
         ws.onReconnect(invalidateMine),
       ];
     },
-    [sessionId, qc],
+    [sessionId, qc, onSessionDeleted],
   );
 }

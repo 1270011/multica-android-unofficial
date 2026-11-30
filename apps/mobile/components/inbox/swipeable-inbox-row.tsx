@@ -37,32 +37,22 @@ import Animated, {
 import ReanimatedSwipeable, {
   type SwipeableMethods,
 } from "react-native-gesture-handler/ReanimatedSwipeable";
-import { Ionicons } from "@/components/ui/ionicons";
-import * as Haptics from "@/lib/haptics";
+import { Ionicons } from "@expo/vector-icons";
+import * as Haptics from "expo-haptics";
 import type { InboxItem } from "@multica/core/types";
 import { Text } from "@/components/ui/text";
 import { InboxRow } from "./inbox-row";
 import { useT } from "@/lib/i18n";
-import { cn } from "@/lib/utils";
 
 const ACTION_WIDTH = 80;
 
 interface Props {
   item: InboxItem;
   onPress: () => void;
-  onLongPress?: () => void;
-  /** Swipe action: archive (main list) or restore (archived view). */
   onArchive: () => void;
-  mode?: "archive" | "restore";
 }
 
-export function SwipeableInboxRow({
-  item,
-  onPress,
-  onLongPress,
-  onArchive,
-  mode = "archive",
-}: Props) {
+export function SwipeableInboxRow({ item, onPress, onArchive }: Props) {
   const ref = useRef<SwipeableMethods>(null);
 
   const fireArchive = () => {
@@ -78,10 +68,10 @@ export function SwipeableInboxRow({
       friction={2}
       rightThreshold={ACTION_WIDTH}
       renderRightActions={(_progress, drag) => (
-        <ArchiveAction onPress={fireArchive} drag={drag} mode={mode} />
+        <ArchiveAction onPress={fireArchive} drag={drag} />
       )}
     >
-      <InboxRow item={item} onPress={onPress} onLongPress={onLongPress} />
+      <InboxRow item={item} onPress={onPress} />
     </ReanimatedSwipeable>
   );
 }
@@ -89,11 +79,9 @@ export function SwipeableInboxRow({
 function ArchiveAction({
   onPress,
   drag,
-  mode,
 }: {
   onPress: () => void;
   drag: SharedValue<number>;
-  mode: "archive" | "restore";
 }) {
   const { t } = useT("inbox");
   // One-shot haptic when the drag crosses the action width threshold.
@@ -113,22 +101,12 @@ function ArchiveAction({
     <Animated.View style={{ width: ACTION_WIDTH }}>
       <Pressable
         onPress={onPress}
-        accessibilityRole="button"
-        accessibilityLabel={t(mode === "restore" ? "actions.unarchive" : "actions.archive")}
-        className={cn(
-          "flex-1 items-center justify-center",
-          mode === "restore" ? "bg-brand" : "bg-destructive",
-        )}
+        accessibilityLabel={t("actions.archive")}
+        className="flex-1 items-center justify-center bg-destructive"
       >
         <View className="items-center gap-0.5">
-          <Ionicons
-            name={mode === "restore" ? "arrow-undo-outline" : "archive-outline"}
-            size={20}
-            color="white"
-          />
-          <Text className="text-xs text-white">
-            {t(mode === "restore" ? "actions.unarchive" : "actions.archive")}
-          </Text>
+          <Ionicons name="archive-outline" size={20} color="white" />
+          <Text className="text-xs text-white">{t("actions.archive")}</Text>
         </View>
       </Pressable>
     </Animated.View>

@@ -12,7 +12,7 @@
  */
 import { View } from "react-native";
 import { router } from "expo-router";
-import { Ionicons } from "@/components/ui/ionicons";
+import { Ionicons } from "@expo/vector-icons";
 import { AttributeChip } from "@/components/issue/attribute-chip";
 import { ActorAvatar } from "@/components/ui/actor-avatar";
 import { PriorityIcon } from "@/components/ui/priority-icon";

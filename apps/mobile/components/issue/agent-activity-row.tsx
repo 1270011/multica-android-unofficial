@@ -7,19 +7,15 @@
  *   0 active, ≥1 past     → 🕓 Runs · N                                ›
  *   never run             → null (zero space)
  *
- * `reserveSpace` (chat footer): while the tasks load, an empty slot of the
- * row's height stands in, so the row does not push the last bubble up when
- * it appears (`lib/agent-activity.ts`).
- *
  * This row is the "discovery" surface (visible only when timeline isn't
  * scrolled). The badge is the "ambient" surface (always visible during
  * active tasks). One route, two entry points.
  */
-import { useRef } from "react";
+import { useMemo } from "react";
 import { Pressable, View } from "react-native";
 import { router } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
-import { Ionicons } from "@/components/ui/ionicons";
+import { Ionicons } from "@expo/vector-icons";
 import { Text } from "@/components/ui/text";
 import { AvatarStack, type StackActor } from "@/components/ui/avatar-stack";
 import { PulseDot } from "@/components/ui/pulse-dot";
@@ -31,46 +27,37 @@ import { useWorkspaceStore } from "@/data/workspace-store";
 import { useColorScheme } from "@/lib/use-color-scheme";
 import { THEME } from "@/lib/theme";
 import { useT } from "@/lib/i18n";
-import {
-  AGENT_ACTIVITY_ROW_HEIGHT,
-  agentActivityState,
-} from "@/lib/agent-activity";
 
 interface Props {
   issueId: string;
-  /** Hold the row's height while the tasks load (chat list footer). */
-  reserveSpace?: boolean;
 }
 
-export function AgentActivityRow({ issueId, reserveSpace = false }: Props) {
+export function AgentActivityRow({ issueId }: Props) {
   const wsId = useWorkspaceStore((s) => s.currentWorkspaceId);
   const wsSlug = useWorkspaceStore((s) => s.currentWorkspaceSlug);
   const { colorScheme } = useColorScheme();
   const mutedFg = THEME[colorScheme].mutedForeground;
 
-  const { data: activeTasks } = useQuery(
+  const { data: activeTasks = [] } = useQuery(
     issueActiveTasksOptions(wsId, issueId),
   );
-  const { data: allTasks } = useQuery(issueTasksOptions(wsId, issueId));
+  const { data: allTasks = [] } = useQuery(issueTasksOptions(wsId, issueId));
 
-  const reservedRef = useRef(false);
-  const state = agentActivityState({
-    activeTasks,
-    allTasks,
-    reserveSpace,
-    reserved: reservedRef.current,
-  });
-  if (state.kind === "placeholder") {
-    reservedRef.current = true;
-    return (
-      <View
-        style={{ minHeight: AGENT_ACTIVITY_ROW_HEIGHT }}
-        importantForAccessibility="no-hide-descendants"
-        accessibilityElementsHidden
-      />
-    );
-  }
-  if (state.kind === "none") {
+  const activeCount = activeTasks.length;
+  // "Past" = tasks not currently active. The /task-runs endpoint returns the
+  // full list, so we filter rather than fetching a separate past-only query.
+  const pastCount = useMemo(
+    () =>
+      allTasks.filter(
+        (t) =>
+          t.status === "completed" ||
+          t.status === "failed" ||
+          t.status === "cancelled",
+      ).length,
+    [allTasks],
+  );
+
+  if (activeCount === 0 && pastCount === 0) {
     return null;
   }
 
@@ -83,18 +70,17 @@ export function AgentActivityRow({ issueId, reserveSpace = false }: Props) {
           params: { workspace: wsSlug, id: issueId },
         });
       }}
-      style={{ minHeight: AGENT_ACTIVITY_ROW_HEIGHT }}
       className="flex-row items-center gap-2 -mx-2 px-2 py-2 rounded-lg active:bg-secondary"
     >
-      {state.kind === "active" ? (
+      {activeCount > 0 ? (
         <ActiveContent
-          actors={state.agentIds.map<StackActor>((id) => ({
+          actors={activeTasks.map<StackActor>((t) => ({
             type: "agent",
-            id,
+            id: t.agent_id,
           }))}
         />
       ) : (
-        <IdleContent count={state.count} mutedFg={mutedFg} />
+        <IdleContent count={pastCount} mutedFg={mutedFg} />
       )}
       <Ionicons name="chevron-forward" size={16} color={mutedFg} />
     </Pressable>

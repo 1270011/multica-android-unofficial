@@ -1,7 +1,5 @@
 # ADR — Markdown rendering on `apps/mobile/`
 
-> **Note (Android fork):** This ADR was written in the upstream Multica repository and is kept as a historical decision record. Mentions of web/desktop refer to the upstream web and desktop clients, which are not part of this repository. The decision applies unchanged to the Android build.
-
 **Status**: Accepted
 **Date**: 2026-05-19
 
@@ -54,7 +52,8 @@ token's specific platform trap.
 content (string)
   ↓ preprocessMobileMarkdown
      legacy mention shortcode  →  [@name](mention://type/id)
-     legacy file-card lines    →  [📎 name](url)
+     image file-card lines     →  ![name](url)
+     other file-card lines     →  [📎 name](url)
      HTML <br>                 →  CommonMark "  \n" hard break
   ↓ splitMarkdown                 (marked@18 lexer; we use the AST only)
      code fence          → { type:'code',  lang, code }

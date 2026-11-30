@@ -29,8 +29,6 @@ import { ProjectRow } from "@/components/project/project-row";
 import { projectListOptions } from "@/data/queries/projects";
 import { useWorkspaceStore } from "@/data/workspace-store";
 import { useT } from "@/lib/i18n";
-import { guardedRefresh } from "@/lib/refresh-guard";
-import { READING_WIDTH_STYLE } from "@/components/ui/reading-width";
 
 export default function ProjectsPage() {
   const wsId = useWorkspaceStore((s) => s.currentWorkspaceId);
@@ -43,7 +41,7 @@ export default function ProjectsPage() {
 
   const sorted = useMemo(() => {
     if (!data) return [];
-    return [...data].sort(
+    return data.filter((p) => !p.archived_at).sort(
       (a, b) =>
         new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime(),
     );
@@ -94,10 +92,9 @@ export default function ProjectsPage() {
             />
           )}
           refreshControl={
-            <RefreshControl refreshing={isRefetching} onRefresh={() => guardedRefresh(refetch)} />
+            <RefreshControl refreshing={isRefetching} onRefresh={refetch} />
           }
           contentContainerClassName="pb-6"
-          contentContainerStyle={READING_WIDTH_STYLE}
         />
       )}
     </SafeAreaView>

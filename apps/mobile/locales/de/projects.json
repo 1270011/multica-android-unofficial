@@ -24,7 +24,9 @@
     "resources": "Ressourcen",
     "lead": "Leitung",
     "no_resources": "Keine Ressourcen verknüpft.",
-    "add_resource": "Ressource hinzufügen"
+    "add_resource": "Ressource hinzufügen",
+    "add_description": "Beschreibung hinzufügen",
+    "progress": "Fortschritt"
   },
   "form": {
     "icon_emoji": "Symbol (Emoji)",

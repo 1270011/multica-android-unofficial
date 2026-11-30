@@ -15,7 +15,7 @@
  * established on the web side, so the migration is a literal
  * key-by-key swap.
  */
-import { ScrollView, View } from "react-native";
+import { View } from "react-native";
 import type { Agent, AgentConversationStarter } from "@multica/core/types";
 import { Text } from "@/components/ui/text";
 import { Button } from "@/components/ui/button";
@@ -48,18 +48,7 @@ export function ChatEmptyState({ hasSessions, agent, onPickPrompt }: Props) {
     }),
   );
   const starters = configured.length > 0 ? configured : fallbackStarters;
-  // A ScrollView, not a centred View: with the keyboard open the chat's
-  // KeyboardAvoidingView shrinks this area, and a centred View taller than
-  // that spilled upwards over the header (worst at 200 % font; smoke test
-  // #44/#45). flexGrow keeps it centred while it fits and lets it scroll
-  // from the top when it does not.
   return (
-    <ScrollView
-      style={{ flex: 1 }}
-      contentContainerStyle={{ flexGrow: 1 }}
-      keyboardShouldPersistTaps="handled"
-      testID="chat-empty-state"
-    >
     <View className="flex-1 items-center justify-center px-6 py-8 gap-5">
       <View className="items-center gap-1">
         <Text className="text-base font-semibold text-foreground text-center">
@@ -92,6 +81,5 @@ export function ChatEmptyState({ hasSessions, agent, onPickPrompt }: Props) {
         </View>
       ) : null}
     </View>
-    </ScrollView>
   );
 }

@@ -16,6 +16,8 @@
     "file_too_large_title": "Datei zu groß",
     "file_too_large_message": "Dateien müssen kleiner als 100 MB sein.",
     "failed": "Upload fehlgeschlagen",
-    "error": "Unbekannter Fehler"
+    "error": "Unbekannter Fehler",
+    "storage_full_title": "Der Anhangsspeicher ist voll",
+    "storage_full_message": "Diese Datei wurde nicht hochgeladen. Vorhandene Anhänge sind nicht betroffen. Bitte Administratoren, den Plan zu erweitern, oder lösche Anhänge, die du nicht mehr brauchst."
   }
 }

@@ -10,13 +10,11 @@
  *   - Append a synthetic comment-typed TimelineEntry to the end of the list
  *     (newest position, since the array is ASC).
  *   - On error: roll back to the snapshot.
- *   - On success: swap the synthetic row for the server row (or drop it when
- *     the `comment:created` echo is already there), then
- *     invalidate for the authoritative list.
+ *   - On settled: invalidate so the server's real comment row replaces the
+ *     synthetic one (real id, real created_at).
  */
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type {
-  AgentTask,
   CreateIssueRequest,
   Issue,
   IssueReaction,
@@ -32,9 +30,6 @@ import {
   removeCommentSubtree,
 } from "@multica/core/issues/comment-deletion";
 import { api } from "@/data/api";
-import { showToast } from "@/lib/toast";
-import { isRevisionConflict } from "@/data/issue-edit";
-import { affectedParentIds, issueUpdateErrorKey } from "@/lib/issue-fields";
 import { isBuiltInIssueStatus, statusCategoryOfKey } from "@/lib/issue-status";
 import { appConfigOptions } from "@/data/queries/billing";
 import { issueKeys } from "@/data/queries/issues";
@@ -42,14 +37,6 @@ import { inboxKeys } from "@/data/queries/inbox";
 import { useAuthStore } from "@/data/auth-store";
 import { useWorkspaceStore } from "@/data/workspace-store";
 import { useFailedCommentsStore } from "@/data/stores/failed-comments-store";
-import { currentSessionEpoch, sessionEpochChanged } from "@/data/session-epoch";
-import {
-  CommentSessionEndedError,
-  commentResendDelay,
-  sendCommentAttempt,
-  shouldAutoResendComment,
-  type CommentSendState,
-} from "@/lib/comment-resend";
 import {
   commentContentFromTimeline,
   shouldAcceptServerRevision,
@@ -63,14 +50,6 @@ import {
   patchIssueLabels,
   replaceCommentTimelineEntry,
 } from "@/data/realtime/issue-ws-updaters";
-import { rerunErrorKey } from "@/lib/run-transcript";
-import {
-  knownCommentIds,
-  newOptimisticCommentId,
-  settleOptimisticComment,
-  type LocalComment,
-} from "@/lib/pending-comments";
-import { noteSentMessage } from "@/lib/use-mention-usage";
 
 export type ToggleCommentReactionVars = {
   commentId: string;
@@ -98,33 +77,7 @@ export type CreateCommentVars = {
    *  too. Mirrors web's `CommentInput.handleSubmit` `activeIds` derivation
    *  (`packages/views/issues/components/comment-input.tsx:76-78`). */
   attachmentIds?: string[];
-  /** Agents deselected in the composer's trigger preview: the server does
-   *  not start them for this comment. */
-  suppressAgentIds?: string[];
-  /** Manual "Retry" of a failed send: an earlier POST from this time on may
-   *  have reached the server, so look for it before posting. */
-  sentAt?: string;
-  /** Manual "Retry": the server comments known at the first send, so an
-   *  echo that arrived since is recognised as this comment. */
-  knownIds?: ReadonlySet<string>;
 };
-
-// Attempt state per submission. TanStack hands the same variables object to
-// onMutate and to every retry of mutationFn, so it is the natural key.
-const commentSendStates = new WeakMap<CreateCommentVars, CommentSendState>();
-
-function commentSendState(vars: CreateCommentVars): CommentSendState {
-  let state = commentSendStates.get(vars);
-  if (!state) {
-    state = { epoch: currentSessionEpoch(), since: vars.sentAt ?? null };
-    commentSendStates.set(vars, state);
-  }
-  return state;
-}
-
-export function createCommentMutationKey(issueId: string) {
-  return ["createComment", issueId] as const;
-}
 
 export function useCreateComment(issueId: string) {
   const qc = useQueryClient();
@@ -132,38 +85,15 @@ export function useCreateComment(issueId: string) {
   const userId = useAuthStore((s) => s.user?.id ?? null);
 
   return useMutation({
-    // Keyed so the detail screen can read pending submissions back out of
-    // the mutation cache (`useMutationState`) and keep their rows on screen
-    // across refetches — see lib/pending-comments.ts.
-    mutationKey: createCommentMutationKey(issueId),
-    // Offline-written comments go out by themselves once the network is back
-    //Transient failures retry with backoff, each retry paused
-    // while onlineManager is offline; "Retry" only after the last attempt or
-    // a real 4xx. Later attempts check the timeline first — no double send.
-    retry: shouldAutoResendComment,
-    retryDelay: commentResendDelay,
-    mutationFn: (vars: CreateCommentVars) =>
-      sendCommentAttempt(vars.content, vars.parentId, commentSendState(vars), {
-        userId,
-        post: () =>
-          api.createComment(issueId, vars.content, {
-            parentId: vars.parentId,
-            attachmentIds: vars.attachmentIds,
-            suppressAgentIds: vars.suppressAgentIds,
-          }),
-        listTimeline: () => api.listTimeline(issueId),
-        sessionEpochChanged,
-      }),
-    onMutate: async (vars) => {
-      // Session of the submission, captured before the first await.
-      commentSendState(vars);
-      const { content, parentId } = vars;
+    mutationFn: ({ content, parentId, attachmentIds }: CreateCommentVars) =>
+      api.createComment(issueId, content, { parentId, attachmentIds }),
+    onMutate: async ({ content, parentId }) => {
       const key = issueKeys.timeline(wsId, issueId);
       await qc.cancelQueries({ queryKey: key });
       const prev = qc.getQueryData<TimelineEntry[]>(key);
-      if (!userId) return { prev, key, optimisticId: null, optimistic: null, local: null };
+      if (!userId) return { prev, key, optimisticId: null };
 
-      const optimisticId = newOptimisticCommentId();
+      const optimisticId = `optimistic-${Date.now()}`;
       const optimistic: TimelineEntry = {
         type: "comment",
         id: optimisticId,
@@ -182,14 +112,8 @@ export function useCreateComment(issueId: string) {
       qc.setQueryData<TimelineEntry[]>(key, (old) =>
         old ? [...old, optimistic] : [optimistic],
       );
-      // Read back by the screens (`useMutationState`) to show the row exactly
-      // once, also when the WS echo beats the POST answer.
-      const local: LocalComment = {
-        entry: optimistic,
-        knownIds: vars.knownIds ?? knownCommentIds(prev),
-      };
 
-      return { prev, key, optimisticId, optimistic, local };
+      return { prev, key, optimisticId };
     },
     onError: (err, vars, ctx) => {
       // Deliberately do NOT roll back here — the optimistic entry stays in
@@ -199,39 +123,22 @@ export function useCreateComment(issueId: string) {
       // payload needed to re-fire the same submission. Note: this is the
       // only mutation in the issues file that intentionally avoids
       // rollback — every other path treats error as "undo the optimism".
-      // A comment of an ended session must not come back after logout.
-      if (err instanceof CommentSessionEndedError) return;
-      if (ctx?.optimisticId && ctx.optimistic) {
+      if (ctx?.optimisticId) {
         useFailedCommentsStore.getState().markFailed(ctx.optimisticId, {
-          issueId,
-          entry: ctx.optimistic,
           content: vars.content,
           parentId: vars.parentId,
           attachmentIds: vars.attachmentIds,
-          suppressAgentIds: vars.suppressAgentIds,
-          sentAt: commentSendStates.get(vars)?.since ?? undefined,
-          knownIds: ctx.local?.knownIds,
           error: err instanceof Error ? err.message : "Send failed",
         });
       }
     },
     // Invalidate only on success — the failed-comment path needs the cache
     // to keep its optimistic entry so the inline retry UI has something to
-    // render against. The synthetic row is swapped for the server row right
-    // away (it runs before the mutation leaves "pending", so no frame shows
-    // neither or both); the refetch then brings the authoritative list.
-    onSuccess: (result, vars, ctx) => {
-      // @-suggestions by frequency: only sent comments count.
-      noteSentMessage(qc, wsId, vars.content);
-      if (wsId && result.kind === "posted") {
-        onIssueAuxiliaryRevision(qc, wsId, issueId, result.comment.issue_revision);
-      }
-      if (ctx?.optimisticId) {
-        const server =
-          result.kind === "posted" ? commentToTimelineEntry(result.comment) : result.entry;
-        qc.setQueryData<TimelineEntry[]>(issueKeys.timeline(wsId, issueId), (old) =>
-          settleOptimisticComment(old, ctx.optimisticId!, server),
-        );
+    // render against. The success refetch replaces the synthetic id with
+    // the server-issued one (same ASC bottom position).
+    onSuccess: (comment) => {
+      if (wsId) {
+        onIssueAuxiliaryRevision(qc, wsId, issueId, comment.issue_revision);
       }
       qc.invalidateQueries({
         queryKey: issueKeys.timeline(wsId, issueId),
@@ -358,17 +265,10 @@ export function useEditComment(issueId: string) {
       commentId,
       content,
       attachmentIds,
-      contentBase,
     }: {
       commentId: string;
       content: string;
       attachmentIds?: string[];
-      /** Content the user started editing from, for the server's conflict
-       *  check. Callers should pass it (as web does): by the time this runs,
-       *  `onMutate` has already written the NEW content into the timeline
-       *  cache, so the cache lookup below would send the new text as the
-       *  base and the server answers 409. */
-      contentBase?: string;
     }) => {
       const timeline = qc.getQueryData<TimelineEntry[]>(
         issueKeys.timeline(wsId, issueId),
@@ -377,7 +277,7 @@ export function useEditComment(issueId: string) {
         commentId,
         content,
         attachmentIds,
-        contentBase ?? commentContentFromTimeline(timeline, commentId),
+        commentContentFromTimeline(timeline, commentId),
       );
     },
     onMutate: async ({ commentId, content }) => {
@@ -401,7 +301,6 @@ export function useEditComment(issueId: string) {
       if (ctx?.prev !== undefined && ctx.key) {
         qc.setQueryData(ctx.key, ctx.prev);
       }
-      showToast({ key: "issues:comments.edit_failed" });
     },
     onSuccess: (comment) => {
       if (wsId) {
@@ -515,7 +414,6 @@ export function useResolveComment(issueId: string) {
       if (ctx?.prev !== undefined && ctx.key) {
         qc.setQueryData(ctx.key, ctx.prev);
       }
-      showToast({ key: "issues:comments.edit_failed" });
     },
     onSuccess: (comment) => {
       if (wsId) {
@@ -537,9 +435,8 @@ export function useResolveComment(issueId: string) {
  * Toggle a reaction on the issue itself. Cache target is the issue detail
  * query — Issue.reactions is an optional array on the Issue object.
  *
- * Mobile reads issue reactions directly off the detail cache (no separate
- * query like web's issueReactionsOptions). Single source of truth, less
- * code, fewer requests.
+ * Mobile reads issue reactions directly off the detail cache, as web does.
+ * Single source of truth, less code, fewer requests.
  */
 export function useToggleIssueReaction(issueId: string) {
   const qc = useQueryClient();
@@ -649,6 +546,8 @@ export function useUpdateIssue(issueId: string) {
           description_base: _descriptionBase,
           title_base: _titleBase,
           expected_revision: _expectedRevision,
+          blocked_by: _blockedBy,
+          remove_blocked_by: _removeBlockedBy,
           ...optimisticPatch
         } = patch;
         qc.setQueryData<Issue>(key, {
@@ -659,16 +558,9 @@ export function useUpdateIssue(issueId: string) {
       }
       return { prev, key };
     },
-    onError: (err, _vars, ctx) => {
-      // The rollback below is visible (the chip flips back); say why so a
-      // status change that failed offline is not taken back silently.
+    onError: (_err, _vars, ctx) => {
       if (ctx?.prev !== undefined && ctx.key) {
         qc.setQueryData(ctx.key, ctx.prev);
-      }
-      // A text-baseline conflict is resolved by the edit screen's own
-      // dialog; a generic toast on top would contradict it.
-      if (!isRevisionConflict(err)) {
-        showToast({ key: `issues:${issueUpdateErrorKey(err) ?? "errors.update_failed"}` });
       }
     },
     onSuccess: (server) => {
@@ -686,14 +578,10 @@ export function useUpdateIssue(issueId: string) {
         );
       }
     },
-    onSettled: (_data, _err, patch, ctx) => {
+    onSettled: () => {
       qc.invalidateQueries({ queryKey: issueKeys.detail(wsId, issueId) });
       qc.invalidateQueries({ queryKey: issueKeys.myAll(wsId) });
       qc.invalidateQueries({ queryKey: issueKeys.list(wsId) });
-      // Parent / stage changes reorder the sub-issue lists (web does the same).
-      for (const parentId of affectedParentIds(ctx?.prev?.parent_issue_id, patch)) {
-        qc.invalidateQueries({ queryKey: issueKeys.children(wsId, parentId) });
-      }
     },
   });
 }
@@ -808,27 +696,8 @@ export function useCreateIssue() {
 }
 
 /**
- * Cancel an in-flight agent task. Optimistically removes the task from the
- * active-tasks cache so the RunRow disappears immediately; the WS
- * `task:cancelled` event then invalidates both task queries (see
- * `use-issue-realtime.ts`) so the task reappears in the past list with the
- * authoritative server state. On error we restore the snapshot.
- */
-/**
- * Delete an issue. Mirrors `useDeleteProject` (mutations/projects.ts:103-128)
- * but the cache surface is wider:
- *   - issueKeys.list(wsId)             — workspace-wide flat list
- *   - issueKeys.myList(wsId, ...)      — three scopes × N filter combos
- *
- * Both are flat `Issue[]` caches. We use `setQueriesData` with the
- * `myAll(wsId)` prefix to filter the issue out of every `myList` key in one
- * pass, snapshot the previous data for rollback, and remove the detail /
- * timeline / tasks caches on settle so a stale return-trip can't surface
- * 404-y data.
- *
- * The WS `issue:deleted` event is already handled in `use-issue-realtime.ts`
- * (callers like the detail screen pass `() => router.back()`), so the other
- * tab/client case is covered.
+ * Keep the issue visible until the server confirms deletion. A rejected delete
+ * leaves list, detail, timeline and run caches intact for retry.
  */
 export function useDeleteIssue() {
   const qc = useQueryClient();
@@ -836,64 +705,25 @@ export function useDeleteIssue() {
 
   return useMutation({
     mutationFn: (id: string) => api.deleteIssue(id),
-    onMutate: async (id) => {
+    onSuccess: async (_data, id) => {
       const listKey = issueKeys.list(wsId);
       const myAllKey = issueKeys.myAll(wsId);
       await Promise.all([
         qc.cancelQueries({ queryKey: listKey }),
         qc.cancelQueries({ queryKey: myAllKey }),
       ]);
-
-      // Snapshot every matching cache (flat list + each my-issues scope×filter)
-      // so we can roll back per-key on error.
-      const prevList = qc.getQueryData<Issue[]>(listKey);
-      const prevMy = qc.getQueriesData<Issue[]>({ queryKey: myAllKey });
-
       qc.setQueryData<Issue[]>(listKey, (old) =>
-        old ? old.filter((i) => i.id !== id) : old,
+        old ? old.filter((issue) => issue.id !== id) : old,
       );
       qc.setQueriesData<Issue[]>({ queryKey: myAllKey }, (old) =>
-        old ? old.filter((i) => i.id !== id) : old,
+        old ? old.filter((issue) => issue.id !== id) : old,
       );
-
-      return { prevList, prevMy, listKey, myAllKey };
-    },
-    onError: (_err, _id, ctx) => {
-      if (!ctx) return;
-      if (ctx.prevList !== undefined) {
-        qc.setQueryData(ctx.listKey, ctx.prevList);
-      }
-      for (const [key, value] of ctx.prevMy) {
-        qc.setQueryData(key, value);
-      }
-    },
-    onSettled: (_data, _err, id) => {
-      qc.invalidateQueries({ queryKey: issueKeys.list(wsId) });
-      qc.invalidateQueries({ queryKey: issueKeys.myAll(wsId) });
       qc.removeQueries({ queryKey: issueKeys.detail(wsId, id) });
       qc.removeQueries({ queryKey: issueKeys.timeline(wsId, id) });
       qc.removeQueries({ queryKey: issueKeys.activeTasks(wsId, id) });
       qc.removeQueries({ queryKey: issueKeys.tasks(wsId, id) });
-    },
-  });
-}
-
-/**
- * "Run again" for a failed / cancelled run (web
- * RetryRunButton). Not optimistic: the new task only exists once the
- * server created it; settle refreshes the active and past runs. A refused
- * re-run (403 invocation_not_allowed) gets its own message.
- */
-export function useRerunTask(issueId: string) {
-  const qc = useQueryClient();
-  const wsId = useWorkspaceStore((s) => s.currentWorkspaceId);
-  return useMutation({
-    mutationFn: (taskId: string) => api.rerunIssue(issueId, taskId),
-    onSuccess: () => showToast({ key: "issues:runs.retry_started" }),
-    onError: (err) => showToast({ key: `issues:${rerunErrorKey(err)}` }),
-    onSettled: () => {
-      qc.invalidateQueries({ queryKey: issueKeys.activeTasks(wsId, issueId) });
-      qc.invalidateQueries({ queryKey: issueKeys.tasks(wsId, issueId) });
+      qc.invalidateQueries({ queryKey: listKey });
+      qc.invalidateQueries({ queryKey: myAllKey });
     },
   });
 }
@@ -904,21 +734,15 @@ export function useCancelTask(issueId: string) {
 
   return useMutation({
     mutationFn: (taskId: string) => api.cancelTaskById(taskId),
-    onMutate: async (taskId) => {
-      const activeKey = issueKeys.activeTasks(wsId, issueId);
-      await qc.cancelQueries({ queryKey: activeKey });
-      const prev = qc.getQueryData<AgentTask[]>(activeKey);
-      qc.setQueryData<AgentTask[]>(activeKey, (old) =>
-        old ? old.filter((t) => t.id !== taskId) : old,
-      );
-      return { prev, activeKey };
-    },
-    onError: (_err, _taskId, ctx) => {
-      if (ctx?.prev) qc.setQueryData(ctx.activeKey, ctx.prev);
-    },
-    onSettled: () => {
-      qc.invalidateQueries({ queryKey: issueKeys.activeTasks(wsId, issueId) });
-      qc.invalidateQueries({ queryKey: issueKeys.tasks(wsId, issueId) });
+    // Pending mutation options can change when the workspace changes.
+    onMutate: () => ({
+      activeKey: issueKeys.activeTasks(wsId, issueId),
+      tasksKey: issueKeys.tasks(wsId, issueId),
+    }),
+    onSettled: (_data, _err, _taskId, context) => {
+      if (!context) return;
+      qc.invalidateQueries({ queryKey: context.activeKey });
+      qc.invalidateQueries({ queryKey: context.tasksKey });
     },
   });
 }

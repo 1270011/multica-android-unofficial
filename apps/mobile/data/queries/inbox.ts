@@ -12,8 +12,6 @@ export const inboxKeys = {
   all: (wsId: string | null) => ["inbox", wsId] as const,
   list: (wsId: string | null) =>
     [...inboxKeys.all(wsId), "list"] as const,
-  archived: (wsId: string | null) =>
-    [...inboxKeys.all(wsId), "archived"] as const,
   // Account-level, not workspace-scoped: one cache entry holding unread
   // counts for every workspace the user belongs to. Same key shape as web
   // (packages/core/inbox/queries.ts) so the mental model stays shared.
@@ -25,14 +23,6 @@ export const inboxListOptions = (wsId: string | null) =>
     queryKey: inboxKeys.list(wsId),
     queryFn: ({ signal }) => api.listInbox({ signal }),
     enabled: !!wsId,
-  });
-
-/** Archived notifications — only fetched while the "Archived" view is open. */
-export const inboxArchivedOptions = (wsId: string | null, enabled: boolean) =>
-  queryOptions({
-    queryKey: inboxKeys.archived(wsId),
-    queryFn: ({ signal }) => api.listArchivedInbox({ signal }),
-    enabled: !!wsId && enabled,
   });
 
 /**

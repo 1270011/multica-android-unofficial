@@ -51,7 +51,6 @@ import sql from "@shikijs/langs/sql";
 import tsx from "@shikijs/langs/tsx";
 import typescript from "@shikijs/langs/typescript";
 import yaml from "@shikijs/langs/yaml";
-import { logger } from "@/lib/logger";
 
 const LANGS = [
   bash, go, javascript, json, jsx, markdown,
@@ -89,7 +88,7 @@ function initHighlighter(): Promise<HighlighterCore | null> {
     // Native module didn't link — usually means dev client wasn't rebuilt
     // after install. Fall back silently to plain text so the app still
     // ships content; the warning is for the developer.
-    logger.warn(
+    console.warn(
       "[shiki] react-native-shiki-engine native module unavailable — code blocks will render plain. Did you rebuild the dev client?",
     );
     return Promise.resolve(null);
@@ -99,7 +98,7 @@ function initHighlighter(): Promise<HighlighterCore | null> {
     langs: LANGS,
     engine: createNativeEngine(),
   }).catch((err) => {
-    logger.warn("[shiki] highlighter init failed:", err);
+    console.warn("[shiki] highlighter init failed:", err);
     return null;
   });
 }
@@ -148,7 +147,7 @@ export async function highlight(
       tokens: line.map((t) => ({ content: t.content, color: t.color })),
     }));
   } catch (err) {
-    logger.warn(`[shiki] highlight failed for lang=${lang}:`, err);
+    console.warn(`[shiki] highlight failed for lang=${lang}:`, err);
     return null;
   }
 }

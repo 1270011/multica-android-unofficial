@@ -1,42 +1,20 @@
 /**
- * Mobile-owned WS cache patchers for the issue domain. These are pure
- * functions over `QueryClient` — no React, no WS plumbing. The hooks in
- * `use-issue-realtime.ts` and `use-my-issues-realtime.ts` translate WS
- * events into calls into this module.
- *
- * Why mobile-owned (and not importing from packages/core/issues/ws-updaters):
- *   - Web's updaters reference `issueKeys` from `packages/core/issues/queries`,
- *     a different runtime instance than mobile's `data/queries/issue-keys.ts`.
- *     TanStack Query keys are compared structurally so this would *appear*
- *     to work, but binding cache mutation to a foreign key factory invites
- *     drift the moment either side adjusts its key shape.
- *   - Mobile cache shapes are simpler: no status-bucketed list, no children
- *     subtree, no childProgress, no label-byIssue cache. A direct mirror
- *     would be ~120 lines of conditional dead-code paths.
- *
- * Cache shapes (the design contract here):
- *   - Issue detail:    Issue                                  (keyed by detail(wsId, id))
- *   - Issue timeline:  TimelineEntry[]                        (keyed by timeline(wsId, id))
- *                      ASC oldest-first; new entries inserted at sorted position.
- *   - My Issues list:  Issue[]                                (keyed by myList(wsId, scope, filter))
- *                      Multiple list caches per wsId (one per scope/filter combo).
- *                      Patch ALL of them via setQueriesData on myAll(wsId).
- *   - Workspace list:  Issue[]                                (keyed by list(wsId))
- *                      Single cache per wsId (no scope/filter in the key —
- *                      filtering happens client-side off the same list).
+ * Mobile-owned issue cache patchers, called by record and listing subscriptions.
+ * Use mobile's key factories and cache shapes rather than web's bucketed caches.
+ * Detail stores an Issue; timelines store chronological TimelineEntry arrays;
+ * My Issues stores one Issue array per scope/filter and patches all matching keys;
+ * the workspace list stores a single client-filtered Issue array.
  */
 import type { QueryClient } from "@tanstack/react-query";
 import type {
   Comment,
   Issue,
-  IssuePropertyValues,
   IssueReaction,
   Label,
   Reaction,
   TimelineEntry,
 } from "@multica/core/types";
-import { issueKeys, issueScreenQueryKeys } from "@/data/queries/issue-keys";
-import { invalidateAfterReconnect } from "./reconnect-refresh";
+import { issueKeys } from "@/data/queries/issue-keys";
 
 type TimelinePredicate = (entry: TimelineEntry) => boolean;
 type TimelineMutate = (entry: TimelineEntry) => TimelineEntry;
@@ -124,9 +102,7 @@ function acceptsRevision(current: number | undefined, incoming: number | undefin
   return incoming !== undefined && incoming >= current;
 }
 
-// =====================================================
 // Issue detail cache (single Issue per id)
-// =====================================================
 
 export function patchIssueDetail(
   qc: QueryClient,
@@ -228,16 +204,14 @@ export function invalidateIssueAfterReconnect(
   wsId: string,
   issueId: string,
 ) {
-  // Stale-mark everything; refetch now only if this issue's screen is not
-  // parked in the back stack (see live-refresh.ts).
-  for (const queryKey of issueScreenQueryKeys(wsId, issueId)) {
-    invalidateAfterReconnect(qc, queryKey);
-  }
+  qc.invalidateQueries({ queryKey: issueKeys.detail(wsId, issueId) });
+  qc.invalidateQueries({ queryKey: issueKeys.timeline(wsId, issueId) });
+  qc.invalidateQueries({ queryKey: issueKeys.attachments(wsId, issueId) });
+  qc.invalidateQueries({ queryKey: issueKeys.activeTasks(wsId, issueId) });
+  qc.invalidateQueries({ queryKey: issueKeys.tasks(wsId, issueId) });
 }
 
-// =====================================================
 // Issue timeline (flat TimelineEntry[], ASC oldest-first)
-// =====================================================
 
 export function appendTimelineEntry(
   qc: QueryClient,
@@ -286,32 +260,21 @@ export function replaceCommentTimelineEntry(
   if (entry.revision === undefined) {
     qc.invalidateQueries({ queryKey: issueKeys.timeline(wsId, issueId) });
   }
-  qc.setQueryData<TimelineEntry[]>(
-    issueKeys.timeline(wsId, issueId),
-    (old) => (old ? withCommentReplaced(old, entry) : old),
+  patchTimelineEntry(
+    qc,
+    wsId,
+    issueId,
+    (current) => current.type === "comment" && current.id === entry.id,
+    (current) =>
+      acceptsRevision(current.revision, entry.revision)
+        ? {
+            ...entry,
+            actor_name: entry.actor_name ?? current.actor_name,
+            actor_avatar_url:
+              entry.actor_avatar_url ?? current.actor_avatar_url,
+          }
+        : current,
   );
-}
-
-/** The timeline with one comment replaced by its newer version (edit,
- *  tombstone, resolve). Same array when the comment is missing or the
- *  event is older than the cached revision. Also used for the on-device
- *  cache. */
-export function withCommentReplaced(
-  entries: TimelineEntry[],
-  entry: TimelineEntry,
-): TimelineEntry[] {
-  let changed = false;
-  const next = entries.map((current) => {
-    if (current.type !== "comment" || current.id !== entry.id) return current;
-    if (!acceptsRevision(current.revision, entry.revision)) return current;
-    changed = true;
-    return {
-      ...entry,
-      actor_name: entry.actor_name ?? current.actor_name,
-      actor_avatar_url: entry.actor_avatar_url ?? current.actor_avatar_url,
-    };
-  });
-  return changed ? next : entries;
 }
 
 export function advanceCommentRevision(
@@ -369,44 +332,36 @@ export function removeCommentCascade(
 ) {
   qc.setQueryData<TimelineEntry[]>(
     issueKeys.timeline(wsId, issueId),
-    (old) => (old ? withoutCommentCascade(old, commentId) : old),
+    (old) => {
+      if (!old) return old;
+      const removed = new Set<string>([commentId]);
+      // Iterate to fixed point — a single forward pass catches direct
+      // children; later passes catch reply-to-reply chains. Bounded by
+      // the timeline length, so worst case O(N²) on a degenerate chain
+      // but N is p99 30 and chains are typically depth 1-2.
+      let changed = true;
+      while (changed) {
+        changed = false;
+        for (const e of old) {
+          if (
+            e.type === "comment" &&
+            e.parent_id &&
+            removed.has(e.parent_id) &&
+            !removed.has(e.id)
+          ) {
+            removed.add(e.id);
+            changed = true;
+          }
+        }
+      }
+      return old.filter(
+        (e) => !(e.type === "comment" && removed.has(e.id)),
+      );
+    },
   );
 }
 
-/** The timeline without a comment and its cached descendants (see
- *  removeCommentCascade). Same array when nothing was removed. Also
- *  used for the on-device cache. */
-export function withoutCommentCascade(
-  old: TimelineEntry[],
-  commentId: string,
-): TimelineEntry[] {
-  const removed = new Set<string>([commentId]);
-  // Iterate to fixed point — a single forward pass catches direct
-  // children; later passes catch reply-to-reply chains. Bounded by
-  // the timeline length, so worst case O(N²) on a degenerate chain
-  // but N is p99 30 and chains are typically depth 1-2.
-  let changed = true;
-  while (changed) {
-    changed = false;
-    for (const e of old) {
-      if (
-        e.type === "comment" &&
-        e.parent_id &&
-        removed.has(e.parent_id) &&
-        !removed.has(e.id)
-      ) {
-        removed.add(e.id);
-        changed = true;
-      }
-    }
-  }
-  const next = old.filter((e) => !(e.type === "comment" && removed.has(e.id)));
-  return next.length === old.length ? old : next;
-}
-
-// =====================================================
 // My Issues list (flat Issue[] across many keys)
-// =====================================================
 
 export function patchMyIssuesList(
   qc: QueryClient,
@@ -439,9 +394,7 @@ export function removeFromMyIssuesList(
   );
 }
 
-// =====================================================
 // Workspace Issues list (flat Issue[] under list(wsId))
-// =====================================================
 
 export function patchIssuesList(
   qc: QueryClient,
@@ -483,9 +436,7 @@ export function removeFromIssuesList(
   );
 }
 
-// =====================================================
 // Reactions
-// =====================================================
 
 export function addCommentReaction(
   qc: QueryClient,
@@ -618,31 +569,7 @@ export function removeIssueReaction(
   );
 }
 
-// =====================================================
 // Labels
-// =====================================================
-
-/**
- * `issue_properties:changed` (web
- * onIssuePropertiesChanged): replace the detail's value bag when the event
- * is not older than the cached issue; without a revision just refetch.
- */
-export function patchIssueProperties(
-  qc: QueryClient,
-  wsId: string,
-  issueId: string,
-  properties: IssuePropertyValues,
-  issueRevision?: number,
-) {
-  const key = issueKeys.detail(wsId, issueId);
-  if (issueRevision === undefined) {
-    qc.invalidateQueries({ queryKey: key });
-    return;
-  }
-  qc.setQueryData<Issue>(key, (old) =>
-    old && acceptsRevision(old.revision, issueRevision) ? { ...old, properties } : old,
-  );
-}
 
 export function patchIssueLabels(
   qc: QueryClient,
@@ -678,9 +605,7 @@ export function patchIssueLabels(
   onIssueAuxiliaryRevision(qc, wsId, issueId, issueRevision, "labels");
 }
 
-// =====================================================
 // Helpers — payload normalization
-// =====================================================
 
 /**
  * Convert a Comment WS payload into a TimelineEntry. The two types share

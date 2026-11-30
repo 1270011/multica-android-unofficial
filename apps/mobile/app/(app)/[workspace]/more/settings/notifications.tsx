@@ -1,6 +1,6 @@
 /**
- * Notification preferences subscreen. 6 inbox groups + system_notifications
- * toggle, each backed by an optimistic PATCH /api/notification-preferences.
+ * Notification preferences subscreen. Inbox groups and system delivery
+ * settings are backed by an optimistic PATCH /api/notification-preferences.
  *
  * Copy mirrors packages/views/settings/components/notifications-tab.tsx.
  * Group labels describe the same server-side semantics as web; divergent
@@ -12,6 +12,7 @@ import type {
   NotificationGroupKey,
   NotificationPreferences,
 } from "@multica/core/types";
+import { notificationPreferenceValue } from "@multica/core/notification-preferences/patch";
 import { Text } from "@/components/ui/text";
 import { Switch } from "@/components/ui/switch";
 import { Separator } from "@/components/ui/separator";
@@ -19,11 +20,9 @@ import { useWorkspaceStore } from "@/data/workspace-store";
 import { notificationPreferenceOptions } from "@/data/queries/notification-preferences";
 import { useUpdateNotificationPreferences } from "@/data/mutations/notification-preferences";
 import { useT } from "@/lib/i18n";
-import { PushSettingsSection } from "@/components/settings/push-settings-section";
-import { READING_WIDTH_STYLE } from "@/components/ui/reading-width";
 
 const INBOX_GROUPS: {
-  key: Exclude<NotificationGroupKey, "system_notifications">;
+  key: Exclude<NotificationGroupKey, "system_notifications" | "chat_replies" | "squad_handoffs">;
   labelKey: string;
   descriptionKey?: string;
 }[] = [
@@ -47,9 +46,19 @@ const INBOX_GROUPS: {
     descriptionKey: "groups.mentions_description",
   },
   {
+    key: "reactions",
+    labelKey: "groups.reactions",
+    descriptionKey: "groups.reactions_description",
+  },
+  {
     key: "updates",
     labelKey: "groups.updates",
     descriptionKey: "groups.updates_description",
+  },
+  {
+    key: "new_issues",
+    labelKey: "groups.new_issues",
+    descriptionKey: "groups.new_issues_description",
   },
   {
     key: "agent_activity",
@@ -69,13 +78,10 @@ export default function NotificationsSettingsScreen() {
   const preferences: NotificationPreferences = data?.preferences ?? {};
 
   const onToggle = (key: NotificationGroupKey, enabled: boolean) => {
-    const next: NotificationPreferences = { ...preferences };
-    if (enabled) {
-      // Default is "all" — omitting the key keeps the object clean.
-      delete next[key];
-    } else {
-      next[key] = "muted";
-    }
+    const next: NotificationPreferences = {
+      ...preferences,
+      [key]: enabled ? "all" : "muted",
+    };
     mutation.mutate(next);
   };
 
@@ -103,15 +109,13 @@ export default function NotificationsSettingsScreen() {
     <ScrollView
       className="flex-1 bg-background"
       contentContainerClassName="px-4 py-4 gap-6"
-      contentContainerStyle={READING_WIDTH_STYLE}
     >
-      {/* device push settings above the server groups. */}
-      <PushSettingsSection serverPrefs={preferences} />
       <Section
         title={t("groups.inbox_notifications")}
       >
         {INBOX_GROUPS.map((group, idx) => {
-          const enabled = preferences[group.key] !== "muted";
+          const enabled =
+            notificationPreferenceValue(preferences, group.key) !== "muted";
           const isLast = idx === INBOX_GROUPS.length - 1;
           return (
             <View key={group.key}>
@@ -126,41 +130,66 @@ export default function NotificationsSettingsScreen() {
                     </Text>
                   ) : null}
                 </View>
-                {/* TalkBack names the group ("Assignments, on"). */}
                 <Switch
                   checked={enabled}
                   onCheckedChange={(checked) => onToggle(group.key, checked)}
-                  accessibilityLabel={t(group.labelKey)}
-                  accessibilityHint={group.descriptionKey ? t(group.descriptionKey) : undefined}
                 />
               </View>
+              {group.key === "comments" && enabled && (
+                <>
+                  <Separator />
+                  <View className="flex-row items-center pl-8 pr-4 py-3 gap-3">
+                    <View className="flex-1">
+                      <Text className="text-base font-medium text-foreground">
+                        {t("groups.squad_handoffs")}
+                      </Text>
+                      <Text className="text-xs text-muted-foreground mt-0.5">
+                        {t("groups.squad_handoffs_description")}
+                      </Text>
+                    </View>
+                    <Switch
+                      checked={
+                        notificationPreferenceValue(preferences, "squad_handoffs") !== "muted"
+                      }
+                      onCheckedChange={(checked) => onToggle("squad_handoffs", checked)}
+                    />
+                  </View>
+                </>
+              )}
               {!isLast ? <Separator /> : null}
             </View>
           );
         })}
       </Section>
 
-      <Section
-        title={t("groups.system")}
-      >
+      <Section title={t("groups.system")}>
         <View className="flex-row items-center px-4 py-3 gap-3">
           <View className="flex-1">
             <Text className="text-base font-medium text-foreground">
               {t("groups.system_notifications")}
             </Text>
-            <Text className="text-xs text-muted-foreground mt-0.5">
-              {t("groups.system_description")}
-            </Text>
           </View>
           <Switch
             checked={systemEnabled}
-            onCheckedChange={(checked) =>
-              onToggle("system_notifications", checked)
-            }
-            accessibilityLabel={t("groups.system_notifications")}
-            accessibilityHint={t("groups.system_description")}
+            onCheckedChange={(checked) => onToggle("system_notifications", checked)}
           />
         </View>
+        {systemEnabled && (
+          <>
+            <Separator />
+            <View className="flex-row items-center pl-8 pr-4 py-3 gap-3">
+              <View className="flex-1">
+                <Text className="text-base font-medium text-foreground">
+                  {t("groups.chat_replies")}
+                </Text>
+              </View>
+              <Switch
+                checked={preferences.chat_replies !== "muted"}
+                onCheckedChange={(checked) => onToggle("chat_replies", checked)}
+              />
+            </View>
+          </>
+        )}
       </Section>
     </ScrollView>
   );

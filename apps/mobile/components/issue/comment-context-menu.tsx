@@ -1,39 +1,21 @@
 /**
- * Long-press handler for a comment bubble. Exposes `onLongPress` (drives a
- * native iOS ActionSheetIOS) and `isPressed` (drives the caller's highlight
- * ring while the sheet is on screen).
+ * Native long-press actions for a comment bubble, with a pressed highlight
+ * while the sheet is visible. Reply targets the inline composer.
  *
- * iOS-native first per apps/mobile/CLAUDE.md §UI components → waterfall step
- * 1: `ActionSheetIOS.showActionSheetWithOptions`. Zero custom layout, zero
- * animation, zero overflow math, zero new deps.
- *
- * Item set (conditional, mirrors web's comment context menu):
- *   Reply (stub) · React… (opens nested sheet) · Copy · Select Text ·
- *   Copy Link · Resolve/Unresolve Thread (root only) · Edit (own only) ·
- *   Delete (own only) · Cancel
- *
- * The nested React… sheet (5 quick emojis + More reactions… + Cancel) is
- * fired from INSIDE the outer sheet's completion callback rather than
- * inline, because iOS will refuse to present a second ActionSheet while the
- * first is still dismissing — the callback runs after dismissal completes.
+ * Present nested reaction sheets from the outer sheet's completion callback;
+ * iOS cannot present the next ActionSheet while the first is dismissing.
  */
 import { useCallback, useState } from "react";
-import { Alert } from "react-native";
-import { showActionSheet } from "@/lib/action-sheet";
+import { ActionSheetIOS, Alert } from "react-native";
 import { router } from "expo-router";
-import * as Clipboard from "@/lib/clipboard";
-import * as Haptics from "@/lib/haptics";
+import * as Clipboard from "expo-clipboard";
+import * as Haptics from "expo-haptics";
 import { useQuery } from "@tanstack/react-query";
 import type { Reaction, TimelineEntry } from "@multica/core/types";
 import { useAuthStore } from "@/data/auth-store";
 import { useWorkspaceStore } from "@/data/workspace-store";
 import { useCommentSelectStore } from "@/data/comment-select-store";
-import {
-  clearReplyTarget,
-  clearReplyTargetIf,
-  setReplyTarget,
-} from "@/data/stores/reply-target-store";
-import { useEditTargetStore } from "@/data/stores/edit-target-store";
+import { useReplyTargetStore } from "@/data/stores/reply-target-store";
 import { useActorLookup } from "@/data/use-actor-name";
 import {
   commentDeleteKeepsReplies,
@@ -44,8 +26,6 @@ import {
 import { appConfigOptions } from "@/data/queries/billing";
 import { QUICK_EMOJIS } from "@/lib/quick-emojis";
 import { i18n, useT } from "@/lib/i18n";
-import { webCommentUrl } from "@/lib/web-links";
-import { getWebBaseUrl } from "@/data/server-config-store";
 
 const QUICK_ROW_SIZE = 5;
 
@@ -74,13 +54,8 @@ export function useCommentLongPress(
     const isRoot = !entry.parent_id;
     const resolved = !!entry.resolved_at;
     const hasContent = !!entry.content;
-    const commentUrl = webCommentUrl(
-      getWebBaseUrl(),
-      wsSlug,
-      issueIdentifier,
-      entry.id,
-    );
-    const canCopyLink = !!commentUrl;
+    const webUrl = process.env.EXPO_PUBLIC_WEB_URL;
+    const canCopyLink = !!(webUrl && wsSlug && issueIdentifier);
     const reactions = (entry.reactions ?? []) as Reaction[];
 
     Haptics.selectionAsync().catch(() => {});
@@ -93,7 +68,6 @@ export function useCommentLongPress(
       | { kind: "select" }
       | { kind: "copyLink" }
       | { kind: "resolve" }
-      | { kind: "edit" }
       | { kind: "delete" }
       | { kind: "cancel" };
 
@@ -116,9 +90,6 @@ export function useCommentLongPress(
         kind: "resolve",
       });
     }
-    // Own comments only, as on web. The composer picks the
-    // target up from the edit store and submits via useEditComment.
-    if (isOwn && hasContent) push(t("common:actions.edit"), { kind: "edit" });
     if (isOwn) push(t("common:actions.delete"), { kind: "delete" });
     push(t("common:actions.cancel"), { kind: "cancel" });
 
@@ -127,7 +98,7 @@ export function useCommentLongPress(
       ? actions.findIndex((a) => a.kind === "delete")
       : undefined;
 
-    showActionSheet(
+    ActionSheetIOS.showActionSheetWithOptions(
       {
         options,
         cancelButtonIndex,
@@ -152,7 +123,7 @@ export function useCommentLongPress(
                 entry.actor_type as "member" | "agent" | null | undefined,
                 entry.actor_id,
               );
-            setReplyTarget(issueId, {
+            useReplyTargetStore.getState().setTarget({
               commentId: entry.id,
               actorName: actorName || t("comments.fallback_actor"),
               preview: entry.content ?? "",
@@ -188,8 +159,9 @@ export function useCommentLongPress(
             useCommentSelectStore.getState().setSelecting(entry.id);
             return;
           case "copyLink": {
-            if (!commentUrl) return;
-            Clipboard.setStringAsync(commentUrl);
+            if (!canCopyLink) return;
+            const url = `${webUrl}/${wsSlug}/issue/${issueIdentifier}#comment-${entry.id}`;
+            Clipboard.setStringAsync(url);
             Haptics.notificationAsync(
               Haptics.NotificationFeedbackType.Success,
             ).catch(() => {});
@@ -199,13 +171,6 @@ export function useCommentLongPress(
             resolveComment.mutate({
               commentId: entry.id,
               resolved: !entry.resolved_at,
-            });
-            return;
-          case "edit":
-            clearReplyTarget(issueId);
-            useEditTargetStore.getState().setTarget({
-              commentId: entry.id,
-              content: entry.content ?? "",
             });
             return;
           case "delete":
@@ -221,11 +186,7 @@ export function useCommentLongPress(
                 {
                   text: t("common:actions.delete"),
                   style: "destructive",
-                  onPress: () => {
-                    // A reply to a deleted comment could not be sent.
-                    clearReplyTargetIf(issueId, entry.id);
-                    deleteComment.mutate(entry.id);
-                  },
+                  onPress: () => deleteComment.mutate(entry.id),
                 },
               ],
             );
@@ -268,7 +229,7 @@ function presentReactSheet(args: {
   ];
   const cancelButtonIndex = options.length - 1;
 
-  showActionSheet(
+  ActionSheetIOS.showActionSheetWithOptions(
     { options, cancelButtonIndex },
     (i) => {
       if (i === cancelButtonIndex) return;

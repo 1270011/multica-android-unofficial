@@ -1,6 +1,6 @@
-# Known issues – v2.1.0
+# Known issues – v2.2.0
 
-The points below are known in v2.1.0. Most testing ran on emulators against one server version, so rough edges are still possible. If you hit something that is not listed, please [open an issue](../../issues).
+The points below are known in v2.2.0. Most testing ran on emulators against one server version, so rough edges are still possible. If you hit something that is not listed, please [open an issue](../../issues).
 
 ## Open issues
 
@@ -18,7 +18,7 @@ The points below are known in v2.1.0. Most testing ran on emulators against one 
 - **ARM only.** The release APK contains native libraries for `arm64-v8a` and `armeabi-v7a` only. It does not run on x86 / x86_64 devices or on x86 emulators. For an x86_64 emulator, build a debug APK from source.
 - **APK signature scheme v2 only.** The APK is signed with APK Signature Scheme v2, not v3. This is fully sufficient for Android 7.0+ (minSdk 24); it only means that key rotation via v3 is not available.
 - **Sign-in by e-mail code only.** Release builds sign in with the e-mail code, as in the web app. There is no sign-in with a personal access token in release builds (that screen exists only in debug builds for automated tests).
-- **Tested against one server version.** Development and testing used a self-hosted Multica server v0.6.1. Newer server versions and Multica Cloud have not been tested.
+- **Tested against one server version.** So far, testing ran against a self-hosted Multica server v0.6.1. The v2.2.0 code is synced to upstream Multica v0.13.0 and has not been tested end to end against a v0.13.0 server or Multica Cloud.
 - **Tablet layout mostly tested on emulators.** The navigation rail and the two-column issue view were tested mainly on emulators; behaviour on specific real tablets may differ.
 - **Table full view at 200 % font size.** Returning from the table full view after rotating the device was tested less at 200 % font size than at 100 %. If the chat does not land on the table again, scroll to it.
 - **Limited real-device testing.** Most testing ran on Android emulators; behaviour on specific vendor ROMs (battery optimisation, notification handling) may differ. If notifications stop in the background, exclude the app from battery optimisation.

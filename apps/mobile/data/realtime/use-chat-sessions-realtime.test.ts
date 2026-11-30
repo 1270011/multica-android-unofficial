@@ -1,8 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { useChatSessionRealtime } from "./use-chat-session-realtime";
+import { chatKeys } from "@/data/queries/chat";
+import { useChatSessionsRealtime } from "./use-chat-sessions-realtime";
+
 const { invalidateQueries, subscriptionSetups } = vi.hoisted(() => ({
   invalidateQueries: vi.fn(),
-  subscriptionSetups: [] as Array<(ws: MockWS, wsId: string) => Array<() => void>>,
+  subscriptionSetups: [] as ((ws: MockWS, wsId: string) => (() => void)[])[],
 }));
 
 type EventHandler = (payload: unknown) => void;
@@ -17,20 +21,44 @@ vi.mock("@tanstack/react-query", () => ({
 }));
 
 vi.mock("@/lib/use-ws-subscriptions", () => ({
-  useWSSubscriptions: (setup: (ws: MockWS, wsId: string) => Array<() => void>) => {
+  useWSSubscriptions: (setup: (ws: MockWS, wsId: string) => (() => void)[]) => {
     subscriptionSetups.push(setup);
   },
 }));
 
 vi.mock("@/data/api", () => ({ api: {} }));
 
-import { chatKeys } from "@/data/queries/chat";
-import { useChatSessionsRealtime } from "./use-chat-sessions-realtime";
 
 describe("useChatSessionsRealtime", () => {
   beforeEach(() => {
     invalidateQueries.mockReset();
     subscriptionSetups.length = 0;
+  });
+
+  it("refreshes a late cancellation outcome without requiring a reconnect", () => {
+    useChatSessionsRealtime();
+    useChatSessionRealtime("session-1");
+    const handlers = new Map<string, EventHandler[]>();
+    const ws: MockWS = {
+      on: vi.fn((event: string, handler: EventHandler) => {
+        handlers.set(event, [...(handlers.get(event) ?? []), handler]);
+        return () => {};
+      }),
+      onReconnect: vi.fn(() => () => {}),
+    };
+    for (const setup of subscriptionSetups) setup(ws, "workspace-1");
+    for (const handle of handlers.get("chat:cancel_finalized") ?? []) {
+      handle({ chat_session_id: "session-1", outcome: "stopped" });
+    }
+    expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: chatKeys.sessions("workspace-1") });
+    expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: chatKeys.messages("session-1") });
+    expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: chatKeys.pendingTask("session-1") });
+    invalidateQueries.mockClear();
+    for (const handle of handlers.get("chat:cancel_finalized") ?? []) {
+      handle({ chat_session_id: "another-session", outcome: "stopped" });
+    }
+    expect(invalidateQueries).toHaveBeenCalledTimes(1);
+    expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: chatKeys.sessions("workspace-1") });
   });
 
   it("invalidates the workspace session list for channel-created chats", () => {
@@ -62,44 +90,5 @@ describe("useChatSessionsRealtime", () => {
       chat_session_id: "other-workspace-session",
     });
     expect(invalidateQueries).not.toHaveBeenCalled();
-  });
-
-  it("refreshes the list and marks the session's messages stale on chat:message", () => {
-    useChatSessionsRealtime();
-    const handlers = new Map<string, EventHandler>();
-    const reconnect: Array<() => void> = [];
-    const ws: MockWS = {
-      on: vi.fn((event: string, handler: EventHandler) => {
-        handlers.set(event, handler);
-        return () => {};
-      }),
-      onReconnect: vi.fn((cb: () => void) => {
-        reconnect.push(cb);
-        return () => {};
-      }),
-    };
-    subscriptionSetups[0](ws, "workspace-1");
-
-    handlers.get("chat:message")?.({ chat_session_id: "s1", role: "user" });
-    expect(invalidateQueries).toHaveBeenCalledWith({
-      queryKey: chatKeys.sessions("workspace-1"),
-    });
-    expect(invalidateQueries).toHaveBeenCalledWith({
-      queryKey: chatKeys.messages("s1"),
-      refetchType: "none",
-    });
-
-    invalidateQueries.mockClear();
-    handlers.get("chat:done")?.({ chat_session_id: "s2", task_id: "t" });
-    expect(invalidateQueries).toHaveBeenCalledWith({
-      queryKey: chatKeys.messages("s2"),
-      refetchType: "none",
-    });
-
-    invalidateQueries.mockClear();
-    reconnect.forEach((cb) => cb());
-    expect(invalidateQueries).toHaveBeenCalledWith({
-      queryKey: ["chat", "messages"],
-    });
   });
 });

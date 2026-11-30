@@ -1,74 +1,76 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
-import de from "../locales/de/chat.json";
-import en from "../locales/en/chat.json";
-import zh from "../locales/zh-Hans/chat.json";
 import { composerActions, type ComposerActionInput } from "./composer-actions";
 
-const base: ComposerActionInput = {
-  isRunning: false,
-  allowSubmitWhileRunning: false,
-  stopAvailable: true,
-  hasContent: false,
-  uploading: false,
+const chatDuringReply: ComposerActionInput = {
+  isSending: true,
+  allowSubmitWhileSending: true,
+  hasStop: true,
+  hasQueueAction: true,
+  hasContent: true,
+  hasInFlightUpload: false,
   submitting: false,
   disabled: false,
 };
-const s = (o: Partial<ComposerActionInput>) => composerActions({ ...base, ...o });
 
 describe("composerActions", () => {
-  it("running + text with queue support: Send is active and queues, Stop next to it", () => {
-    expect(s({ isRunning: true, allowSubmitWhileRunning: true, hasContent: true })).toEqual({
-      showStop: true,
-      showSend: true,
+  it("offers Send and Queue for content typed during a reply", () => {
+    expect(composerActions(chatDuringReply)).toEqual({
       canSend: true,
-      queues: true,
-    });
-  });
-
-  it("running without text: Stop plus a disabled Send", () => {
-    expect(s({ isRunning: true, allowSubmitWhileRunning: true })).toMatchObject({
-      showStop: true,
-      showSend: true,
-      canSend: false,
-    });
-  });
-
-  it("older server without queue support stays stop-only (web parity)", () => {
-    expect(s({ isRunning: true, allowSubmitWhileRunning: false, hasContent: true })).toEqual({
-      showStop: true,
-      showSend: false,
-      canSend: false,
-      queues: false,
-    });
-    // No Stop for a still-queued head: the disabled Send keeps the slot.
-    expect(s({ isRunning: true, stopAvailable: false, hasContent: true })).toMatchObject({
       showStop: false,
-      showSend: true,
+      showQueue: true,
+    });
+  });
+
+  it("keeps Stop for an empty composer during a reply", () => {
+    expect(composerActions({ ...chatDuringReply, hasContent: false })).toEqual({
       canSend: false,
+      showStop: true,
+      showQueue: false,
     });
   });
 
-  it("idle: plain Send, enabled only with content and nothing in flight", () => {
-    expect(s({ hasContent: true })).toEqual({ showStop: false, showSend: true, canSend: true, queues: false });
-    expect(s({ hasContent: false }).canSend).toBe(false);
-    expect(s({ hasContent: true, uploading: true }).canSend).toBe(false);
-    expect(s({ hasContent: true, submitting: true }).canSend).toBe(false);
-    expect(s({ hasContent: true, disabled: true }).canSend).toBe(false);
-  });
-
-  it("an upload or a running submit blocks queueing too", () => {
-    expect(s({ isRunning: true, allowSubmitWhileRunning: true, hasContent: true, uploading: true }).canSend).toBe(false);
-  });
-});
-
-describe("composer queue strings", () => {
-  for (const [lang, file] of Object.entries({ de, en, "zh-Hans": zh })) {
-    it(`${lang} has send_queued and working_queue`, () => {
-      const c = (file as unknown as { composer: Record<string, string> }).composer;
-      expect(c.send_queued).toBeTypeOf("string");
-      expect(c.working_queue).toBeTypeOf("string");
-      // Fits one line next to Stop on a 384 dp phone (768 px).
-      expect([...(c.working_queue as string)].length).toBeLessThanOrEqual(32);
+  it("keeps Stop reachable while an attachment uploads", () => {
+    expect(composerActions({ ...chatDuringReply, hasInFlightUpload: true })).toEqual({
+      canSend: false,
+      showStop: true,
+      showQueue: false,
     });
-  }
+  });
+
+  it("holds a disabled Send, not Stop, while the send is in flight", () => {
+    expect(composerActions({
+      ...chatDuringReply,
+      hasContent: false,
+      submitting: true,
+    })).toEqual({ canSend: false, showStop: false, showQueue: false });
+  });
+
+  it("stays stop-only during a reply when the server cannot take sends", () => {
+    expect(composerActions({
+      ...chatDuringReply,
+      allowSubmitWhileSending: false,
+    })).toEqual({ canSend: false, showStop: true, showQueue: false });
+  });
+
+  it("offers Send without a Stop control while the head has not started", () => {
+    // Chat withholds Stop for a queued head; content can still be sent.
+    expect(composerActions({ ...chatDuringReply, hasStop: false })).toEqual({
+      canSend: true,
+      showStop: false,
+      showQueue: true,
+    });
+  });
+
+  it("sends normally when idle, without a queue action", () => {
+    expect(composerActions({ ...chatDuringReply, isSending: false })).toEqual({
+      canSend: true,
+      showStop: false,
+      showQueue: false,
+    });
+  });
+
+  it("blocks every send while disabled", () => {
+    expect(composerActions({ ...chatDuringReply, disabled: true }).canSend).toBe(false);
+  });
 });

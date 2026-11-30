@@ -5,7 +5,6 @@ import {
   BOARD_CATEGORIES,
   CLOSED_CATEGORIES,
   buildIssueStatusCatalog,
-  compareIssueStatusEntries,
   isCustomStatus,
   issueBehavesAs,
   issueBehavesAsAny,
@@ -269,56 +268,5 @@ describe("isCustomStatus", () => {
   it("stays silent when the catalog has not landed", () => {
     expect(isCustomStatus(buildIssueStatusCatalog(undefined), "qa")).toBe(false);
     expect(isCustomStatus(buildIssueStatusCatalog([]), "qa")).toBe(false);
-  });
-});
-
-describe("catalog display order", () => {
-  function at(key: string, category: string, position: number, isSystem: boolean): IssueStatusEntry {
-    return { ...entry(key, category), position, is_system: isSystem };
-  }
-  // The server returns statuses in creation order; the tester saw
-  // "Backlog, Todo, Blocked, Projekt läuft, In Progress, In Review, Testing".
-  const serverOrder = [
-    at("backlog", "unstarted", 1, true),
-    at("todo", "unstarted", 2, true),
-    at("blocked", "started", 3, true),
-    at("projekt_l_uft", "started", 2, false),
-    at("in_progress", "started", 1, true),
-    at("in_review", "started", 2, true),
-    at("testing", "started", 4, false),
-    at("done", "done", 1, true),
-    at("cancelled", "closed", 1, true),
-  ];
-
-  it("sorts by category, then position, then built-ins first", () => {
-    const sorted = [...serverOrder].sort(compareIssueStatusEntries).map((e) => e.key);
-    expect(sorted).toEqual([
-      "backlog", "todo",
-      "in_progress", "in_review", "projekt_l_uft", "blocked", "testing",
-      "done", "cancelled",
-    ]);
-  });
-
-  it("falls back to the canonical built-in order when positions tie", () => {
-    const tied = [
-      at("blocked", "started", 0, true),
-      at("in_review", "started", 0, true),
-      at("in_progress", "started", 0, true),
-    ];
-    expect(tied.sort(compareIssueStatusEntries).map((e) => e.key)).toEqual([
-      "in_progress", "in_review", "blocked",
-    ]);
-  });
-
-  it("applies the order to the catalog and to picker options", () => {
-    const catalog = buildIssueStatusCatalog(serverOrder);
-    expect(catalog.inCategory("started").map((e) => e.key)).toEqual([
-      "in_progress", "in_review", "projekt_l_uft", "blocked", "testing",
-    ]);
-    expect(statusOptions(catalog).map((o) => o.key)).toEqual([
-      "backlog", "todo",
-      "in_progress", "in_review", "projekt_l_uft", "blocked", "testing",
-      "done", "cancelled",
-    ]);
   });
 });

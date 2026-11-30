@@ -61,16 +61,6 @@ export interface WSClientOptions {
   workspaceSlug: string;
   /** Mobile app version, surfaced to server logs for debuggability. */
   clientVersion?: string;
-  /** `client_os` query param (`ios` / `android`). Defaults to `ios`. */
-  clientOs?: string;
-  /**
-   * Extra HTTP headers for the upgrade request. React Native's WebSocket
-   * accepts them as the third constructor argument; browsers do not, which
-   * is why upstream passes everything as query params. Used for the
-   * Cloudflare Access service token — Access inspects the upgrade request
-   * like any other HTTP request.
-   */
-  headers?: Record<string, string>;
   logger?: Logger;
 }
 
@@ -104,7 +94,6 @@ export class WSClient {
   private pongTimer: ReturnType<typeof setTimeout> | null = null;
   private awaitingPong = false;
   private hasConnectedBefore = false;
-  private authenticatedAt: number | null = null;
 
   private readonly handlers = new Map<WSEventType, Set<EventHandler>>();
   private readonly anyHandlers = new Set<AnyHandler>();
@@ -203,15 +192,6 @@ export class WSClient {
     };
   }
 
-  /** Epoch ms of the auth_ack on the CURRENT socket, or null while there is
-   *  no authenticated socket (dialing, backoff, paused, idle). Data fetched
-   *  before this moment may have missed events from the gap before it; data
-   *  fetched after it is kept fresh by events. Read by the focus refresh
-   *  (data/realtime/live-refresh.ts) to decide whether a refetch is needed. */
-  connectedSince(): number | null {
-    return this.authenticatedAt;
-  }
-
   send(message: WSMessage) {
     if (this.ws?.readyState === WebSocket.OPEN) {
       this.ws.send(JSON.stringify(message));
@@ -224,21 +204,12 @@ export class WSClient {
     const url = new URL(this.opts.url);
     url.searchParams.set("workspace_slug", this.opts.workspaceSlug);
     url.searchParams.set("client_platform", "mobile");
-    url.searchParams.set("client_os", this.opts.clientOs ?? "ios");
+    url.searchParams.set("client_os", "ios");
     if (this.opts.clientVersion) {
       url.searchParams.set("client_version", this.opts.clientVersion);
     }
 
-    const headers = this.opts.headers;
-    const ws =
-      headers && Object.keys(headers).length > 0
-        ? // RN-only signature: (url, protocols, { headers }).
-          new (WebSocket as unknown as new (
-            u: string,
-            p: null,
-            o: { headers: Record<string, string> },
-          ) => WebSocket)(url.toString(), null, { headers })
-        : new WebSocket(url.toString());
+    const ws = new WebSocket(url.toString());
     this.ws = ws;
     this.logger.info("[ws] dialing", url.toString().replace(/token=[^&]*/, "token=…"));
 
@@ -300,7 +271,6 @@ export class WSClient {
       if (!wasOurs) return;
 
       this.ws = null;
-      this.authenticatedAt = null;
       this.clearHeartbeat();
       this.logger.warn("[ws] socket closed");
       if (this.state === "active") this.scheduleReconnect();
@@ -309,7 +279,6 @@ export class WSClient {
 
   private onAuthenticated() {
     this.reconnectAttempt = 0;
-    this.authenticatedAt = Date.now();
     this.logger.info("[ws] authenticated");
     this.startHeartbeat();
     if (this.hasConnectedBefore) {
@@ -418,7 +387,6 @@ export class WSClient {
   }
 
   private teardownSocket() {
-    this.authenticatedAt = null;
     this.clearHeartbeat();
     if (!this.ws) return;
     const ws = this.ws;

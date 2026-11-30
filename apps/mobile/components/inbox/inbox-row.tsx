@@ -20,33 +20,21 @@ import { getInboxDisplayTitle } from "@/lib/inbox-display";
 import { useIssueStatuses } from "@/lib/use-issue-statuses";
 import { timeAgo } from "@/lib/time-ago";
 import { cn } from "@/lib/utils";
-import { useT } from "@/lib/i18n";
 
 interface Props {
   item: InboxItem;
   onPress: () => void;
-  /** Long-press opens the row action sheet (mark read/unread, archive…). */
-  onLongPress?: () => void;
 }
 
-export function InboxRow({ item, onPress, onLongPress }: Props) {
+export function InboxRow({ item, onPress }: Props) {
   const isUnread = !item.read;
-  const { t } = useT("inbox");
   const { categoryOf, colorOf, iconOf } = useIssueStatuses();
   const displayTitle = getInboxDisplayTitle(item);
   const actorType = item.actor_type ?? item.recipient_type;
   const actorId = item.actor_id ?? item.recipient_id;
 
   return (
-    <Pressable
-      onPress={onPress}
-      onLongPress={onLongPress}
-      delayLongPress={350}
-      accessibilityRole="button"
-      accessibilityLabel={displayTitle}
-      accessibilityHint={onLongPress ? t("actions.row_actions") : undefined}
-      className="bg-background active:bg-secondary px-4 py-3 min-h-14"
-    >
+    <Pressable onPress={onPress} className="bg-background active:bg-secondary px-4 py-3">
       <View className="flex-row gap-3">
         <ActorAvatar type={actorType} id={actorId} size={36} showPresence />
         <View className="flex-1 min-w-0">
@@ -87,9 +75,7 @@ export function InboxRow({ item, onPress, onLongPress }: Props) {
               Detail label mirrors web InboxDetailLabel — same per-type
               wording (Mentioned / Set status to ... / Assigned to ... / etc),
               not the raw markdown body. */}
-          {/* Wraps at large font sizes: the time moves below the label
-              instead of overlapping it. */}
-          <View className="flex-row flex-wrap items-center gap-x-2 mt-0.5">
+          <View className="flex-row items-center gap-2 mt-0.5">
             <View className="flex-1 min-w-0">
               <InboxDetailLabel
                 item={item}

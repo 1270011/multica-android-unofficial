@@ -6,7 +6,7 @@
  * Cancel/dismiss flow: header Cancel + iOS drag-down gesture both check
  * dirty state and pop an Alert if there are unsaved edits.
  */
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import {
   Alert,
   KeyboardAvoidingView,
@@ -28,8 +28,6 @@ import { projectDetailOptions } from "@/data/queries/projects";
 import { useUpdateProject } from "@/data/mutations/projects";
 import { useWorkspaceStore } from "@/data/workspace-store";
 import { useT } from "@/lib/i18n";
-import { HEADER_MAX_FONT_SCALE, MODAL_CLOSE_TITLE_GAP_DP } from "@/lib/header-scale";
-import { READING_WIDTH_STYLE } from "@/components/ui/reading-width";
 
 export default function EditProject() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -43,16 +41,14 @@ export default function EditProject() {
   const [icon, setIcon] = useState("");
   const [seeded, setSeeded] = useState(false);
 
-  // Seed local state once detail lands. Effect (not setState-in-render)
-  // so we don't accidentally retrigger on every parent re-render — the
-  // `seeded` guard makes it idempotent.
-  useEffect(() => {
-    if (!detail.data || seeded) return;
+  // Seed once when data arrives, before committing the form. Background
+  // refetches must not overwrite edits already in progress.
+  if (detail.data && !seeded) {
     setTitle(detail.data.title);
     setDescription(detail.data.description ?? "");
     setIcon(detail.data.icon ?? "");
     setSeeded(true);
-  }, [detail.data, seeded]);
+  }
 
   const dirty = useMemo(() => {
     if (!detail.data) return false;
@@ -105,14 +101,8 @@ export default function EditProject() {
 
   const headerLeft = useCallback(() => {
     return (
-      <Pressable
-        onPress={onCancel}
-        accessibilityRole="button"
-        // Gap to the Android title, like the modal ✕.
-        style={{ marginRight: MODAL_CLOSE_TITLE_GAP_DP }}
-        className="px-1 py-1"
-      >
-        <Text className="text-base text-brand" maxFontSizeMultiplier={HEADER_MAX_FONT_SCALE}>{t("common:actions.cancel")}</Text>
+      <Pressable onPress={onCancel} className="px-1 py-1">
+        <Text className="text-base text-brand">{t("common:actions.cancel")}</Text>
       </Pressable>
     );
   }, [onCancel, t]);
@@ -124,7 +114,7 @@ export default function EditProject() {
         disabled={!canSave}
         className={canSave ? "px-1 py-1" : "px-1 py-1 opacity-40"}
       >
-        <Text className="text-base text-brand font-semibold" maxFontSizeMultiplier={HEADER_MAX_FONT_SCALE}>
+        <Text className="text-base text-brand font-semibold">
           {update.isPending ? t("actions.saving") : t("common:actions.save")}
         </Text>
       </Pressable>
@@ -141,7 +131,6 @@ export default function EditProject() {
         <ScrollView
           className="flex-1"
           contentContainerClassName="px-4 pt-4 pb-6 gap-4"
-          contentContainerStyle={READING_WIDTH_STYLE}
           keyboardShouldPersistTaps="handled"
         >
           {!detail.data ? (

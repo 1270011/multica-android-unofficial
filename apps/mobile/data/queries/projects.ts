@@ -17,7 +17,6 @@ import { queryOptions } from "@tanstack/react-query";
 import type { Project } from "@multica/core/types";
 import { api } from "@/data/api";
 import { issueKeys } from "@/data/queries/issue-keys";
-import { rememberListTotal } from "./list-total";
 
 export const projectKeys = {
   all: (wsId: string | null) => ["projects", wsId] as const,
@@ -28,19 +27,13 @@ export const projectKeys = {
     [...projectKeys.all(wsId), "detail", id, "resources"] as const,
 };
 
-/** Per-record queries of the project screen (detail + resources share the
- *  detail prefix, plus its issue list): its focus refresh and its reconnect
- *  handler cover the same set. */
-export const projectScreenQueryKeys = (wsId: string | null, id: string) => [
-  projectKeys.detail(wsId, id),
-  [...issueKeys.list(wsId), "byProject", id] as const,
-];
-
 export const projectListOptions = (wsId: string | null) =>
   queryOptions({
     queryKey: projectKeys.list(wsId),
+    // Includes archived projects: the list doubles as the lookup map for an
+    // issue's project. Browse and picker screens filter them out themselves.
     queryFn: async ({ signal }) => {
-      const res = await api.listProjects({ signal });
+      const res = await api.listProjects({ signal, includeArchived: true });
       return res.projects;
     },
     enabled: !!wsId,
@@ -76,12 +69,11 @@ export const projectIssuesOptions = (wsId: string | null, projectId: string) =>
       "byProject",
       projectId,
     ] as const,
-    queryFn: async ({ signal, client, queryKey }) => {
+    queryFn: async ({ signal }) => {
       const res = await api.listIssues(
         { project_id: projectId },
         { signal },
       );
-      rememberListTotal(client, queryKey, res.total);
       return res.issues;
     },
     enabled: !!wsId && !!projectId,

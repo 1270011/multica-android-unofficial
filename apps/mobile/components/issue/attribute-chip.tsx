@@ -19,9 +19,6 @@ interface Props {
   variant?: "filled" | "dimmed";
   onPress?: () => void;
   className?: string;
-  testID?: string;
-  /** TalkBack label when it should say more than the visible label. */
-  accessibilityLabel?: string;
 }
 
 export function AttributeChip({
@@ -30,18 +27,16 @@ export function AttributeChip({
   variant = "filled",
   onPress,
   className,
-  testID,
-  accessibilityLabel,
 }: Props) {
   const containerClass = cn(
-    "flex-row items-center gap-1.5 rounded-full border px-3 py-1.5 min-h-9",
+    "flex-row items-center gap-1.5 rounded-full border px-2.5 py-1",
     variant === "filled"
       ? "border-border bg-secondary/60"
       : "border-dashed border-muted-foreground/30 bg-transparent",
     className,
   );
   const labelClass = cn(
-    "text-sm",
+    "text-xs",
     variant === "filled"
       ? "text-foreground"
       : "text-muted-foreground/70",
@@ -50,7 +45,7 @@ export function AttributeChip({
   const inner = (
     <>
       {icon}
-      <Text className={cn(labelClass, "shrink")} numberOfLines={1}>
+      <Text className={labelClass} numberOfLines={1}>
         {label}
       </Text>
     </>
@@ -61,19 +56,11 @@ export function AttributeChip({
       <Pressable
         onPress={onPress}
         className={cn(containerClass, "active:bg-secondary")}
-        // 36 dp chip + 6 dp slop = 48 dp touch target (Android guideline).
-        hitSlop={6}
-        accessibilityRole="button"
-        accessibilityLabel={accessibilityLabel ?? label}
-        testID={testID}
+        hitSlop={4}
       >
         {inner}
       </Pressable>
     );
   }
-  return (
-    <View className={containerClass} testID={testID}>
-      {inner}
-    </View>
-  );
+  return <View className={containerClass}>{inner}</View>;
 }

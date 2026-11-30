@@ -16,7 +16,7 @@
  * before step 4 wires the picker + upload pipeline.
  */
 import { Pressable, View } from "react-native";
-import { Ionicons } from "@/components/ui/ionicons";
+import { Ionicons } from "@expo/vector-icons";
 import { Text } from "@/components/ui/text";
 import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";

@@ -14,9 +14,9 @@
  * the createAndAttach + pickInlineColor logic.
  */
 import { useMemo } from "react";
-import { FlatList, Platform, Pressable, View } from "react-native";
+import { FlatList, Pressable, View } from "react-native";
 import { useQuery } from "@tanstack/react-query";
-import { Ionicons } from "@/components/ui/ionicons";
+import { Ionicons } from "@expo/vector-icons";
 import { useColorScheme } from "nativewind";
 import type { Label } from "@multica/core/types";
 import { Text } from "@/components/ui/text";
@@ -26,7 +26,6 @@ import { useScrollToTopOnChange } from "@/lib/use-scroll-to-top-on-change";
 import { pickInlineColor } from "@/lib/inline-color";
 import { THEME } from "@/lib/theme";
 import { useT } from "@/lib/i18n";
-import { labelPickerHasSearch, labelPickerHintKey } from "@/lib/label-picker-hint";
 
 type Row =
   | { kind: "create"; name: string }
@@ -114,8 +113,6 @@ export function LabelPickerBody({
         item.kind === "create" ? (
           <Pressable
             onPress={() => onCreate(item.name, pickInlineColor(item.name))}
-            accessibilityRole="button"
-            accessibilityLabel={t("picker.create_label", { name: item.name })}
             className="flex-row items-center gap-3 px-4 py-3 active:bg-secondary"
           >
             <View
@@ -130,9 +127,6 @@ export function LabelPickerBody({
         ) : (
           <Pressable
             onPress={() => onToggle(item.label)}
-            accessibilityRole="checkbox"
-            accessibilityState={{ checked: attachedIds.has(item.label.id) }}
-            accessibilityLabel={item.label.name}
             className="flex-row items-center gap-3 px-4 py-3 active:bg-secondary"
           >
             <View
@@ -157,12 +151,6 @@ export function LabelPickerBody({
             {query
               ? t("picker.no_matches")
               : t("picker.no_labels")}
-          </Text>
-          {/* say where labels come from —
-              per platform, since Android's sheet has no search field to
-              type a new name into (smoke F-2). */}
-          <Text className="text-xs text-muted-foreground text-center mt-2">
-            {t(labelPickerHintKey(labelPickerHasSearch(Platform.OS), query))}
           </Text>
         </View>
       }

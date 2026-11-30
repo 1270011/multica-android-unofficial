@@ -9,26 +9,22 @@
  * the legacy `useRunsSheetStore` is gone since the route system is the
  * single source of truth for what's open.
  *
- * A row tap opens its transcript in place. `?task=<id>` opens that run's
- * transcript right away (wakeup runs); an unknown
- * id falls back to the list.
+ * Past rows push a task-id-addressed execution-record screen. Keeping the
+ * identifier in the route makes deep links and cache misses deterministic.
  */
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { ScrollView, View } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
 import type { AgentTask } from "@multica/core/types";
 import { Text } from "@/components/ui/text";
 import { RunRow } from "@/components/issue/run-row";
-import { RunTranscript } from "@/components/issue/run-transcript";
 import {
   issueActiveTasksOptions,
   issueTasksOptions,
 } from "@/data/queries/issues";
 import { useWorkspaceStore } from "@/data/workspace-store";
 import { useT } from "@/lib/i18n";
-import { useRefreshOnFocus } from "@/lib/use-refresh-on-focus";
-import { issueScreenQueryKeys } from "@/data/queries/issue-keys";
 
 const PAST_STATUS_ORDER: Record<AgentTask["status"], number> = {
   failed: 0,
@@ -42,18 +38,13 @@ const PAST_STATUS_ORDER: Record<AgentTask["status"], number> = {
 };
 
 export default function IssueRunsRoute() {
-  const { id, task: focusTaskId } = useLocalSearchParams<{ id: string; task?: string }>();
+  const { id } = useLocalSearchParams<{ id: string }>();
   const wsId = useWorkspaceStore((s) => s.currentWorkspaceId);
   const { t } = useT("issues");
   const { data: activeTasks = [] } = useQuery(
     issueActiveTasksOptions(wsId, id),
   );
   const { data: allTasks = [] } = useQuery(issueTasksOptions(wsId, id));
-  // Pushed over the issue screen, which is parked then: register the same
-  // keys as focused so a reconnect refetches them here.
-  useRefreshOnFocus(issueScreenQueryKeys(wsId, id));
-  // Transcript shown in place of the list (no second sheet on top).
-  const [openTaskId, setOpenTaskId] = useState<string | null>(focusTaskId ?? null);
 
   const active = useMemo(
     () =>
@@ -77,13 +68,6 @@ export default function IssueRunsRoute() {
     });
   }, [allTasks]);
 
-  const openTask = openTaskId
-    ? [...activeTasks, ...allTasks].find((task) => task.id === openTaskId)
-    : undefined;
-  if (openTask) {
-    return <RunTranscript task={openTask} issueId={id} onBack={() => setOpenTaskId(null)} />;
-  }
-
   return (
     <View className="flex-1">
       <View className="px-4 pt-4 pb-3">
@@ -96,14 +80,14 @@ export default function IssueRunsRoute() {
           {active.length > 0 ? (
             <Section title={t("runs.active")}>
               {active.map((task) => (
-                <RunRow key={task.id} task={task} issueId={id} onOpen={() => setOpenTaskId(task.id)} />
+                <RunRow key={task.id} task={task} issueId={id} />
               ))}
             </Section>
           ) : null}
           {past.length > 0 ? (
             <Section title={t("runs.past")}>
               {past.map((task) => (
-                <RunRow key={task.id} task={task} issueId={id} onOpen={() => setOpenTaskId(task.id)} />
+                <RunRow key={task.id} task={task} issueId={id} />
               ))}
             </Section>
           ) : null}

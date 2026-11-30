@@ -32,8 +32,8 @@ import {
   ScrollView,
   View,
 } from "react-native";
-import * as Clipboard from "@/lib/clipboard";
-import * as Haptics from "@/lib/haptics";
+import * as Clipboard from "expo-clipboard";
+import * as Haptics from "expo-haptics";
 import Svg, { Path, Rect } from "react-native-svg";
 import { Text } from "@/components/ui/text";
 import { THEME } from "@/lib/theme";
@@ -209,13 +209,9 @@ function CodeBlockHeader({ code, lang }: Props) {
       )}
       <Pressable
         onPress={onCopy}
-        // The 14 px glyph alone was a ~14 dp target: give it a
-        // 40 dp box plus 4 dp hit-slop = 48 dp, pulled into the header's
-        // padding so the icon stays where it was.
-        hitSlop={4}
+        hitSlop={8}
         accessibilityRole="button"
         accessibilityLabel={copied ? t("code.copied") : t("code.copy")}
-        className="h-10 w-10 -my-3 -mr-3 items-center justify-center rounded-md active:bg-secondary"
       >
         {copied ? (
           <CheckIcon color={theme.success} />

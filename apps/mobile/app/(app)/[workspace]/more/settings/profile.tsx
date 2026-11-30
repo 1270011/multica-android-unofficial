@@ -10,15 +10,15 @@
  * store via setUser — same source-of-truth pattern as web (server response
  * is authoritative, never the local form state).
  */
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import {
+  ActionSheetIOS,
   Alert,
   ActivityIndicator,
   Pressable,
   ScrollView,
   View,
 } from "react-native";
-import { showActionSheet } from "@/lib/action-sheet";
 import * as ImagePicker from "expo-image-picker";
 import { Text } from "@/components/ui/text";
 import { Button } from "@/components/ui/button";
@@ -28,9 +28,8 @@ import { Separator } from "@/components/ui/separator";
 import { useAuthStore } from "@/data/auth-store";
 import { api } from "@/data/api";
 import type { FileAsset } from "@/data/api";
-import { authImageSource } from "@/lib/image-source";
 import { useT } from "@/lib/i18n";
-import { READING_WIDTH_STYLE } from "@/components/ui/reading-width";
+import { isStorageLimitReached } from "@/lib/upload-error";
 
 const MAX_AVATAR_BYTES = 5 * 1024 * 1024; // 5 MB — matches what's reasonable on cellular.
 
@@ -56,9 +55,11 @@ export default function ProfileSettingsScreen() {
 
   // Resync if `user` updates from outside (avatar upload, refetch, login as
   // different user). Without this the form would render stale init forever.
-  useEffect(() => {
+  const [previousUser, setPreviousUser] = useState(user);
+  if (previousUser !== user) {
+    setPreviousUser(user);
     setName(user?.name ?? "");
-  }, [user]);
+  }
 
   const dirty = name.trim() !== (user?.name ?? "") && name.trim().length > 0;
 
@@ -78,7 +79,7 @@ export default function ProfileSettingsScreen() {
             : t("common:actions.cancel"),
     );
 
-    showActionSheet(
+    ActionSheetIOS.showActionSheetWithOptions(
       {
         options: visibleOptions,
         cancelButtonIndex: cancelIndex,
@@ -141,6 +142,13 @@ export default function ProfileSettingsScreen() {
       const updated = await api.updateMe({ avatar_url: attachment.url });
       setUser(updated);
     } catch (err) {
+      if (isStorageLimitReached(err)) {
+        Alert.alert(
+          t("editor:upload.storage_full_title"),
+          t("editor:upload.storage_full_message"),
+        );
+        return;
+      }
       Alert.alert(
         t("avatar.upload_failed"),
         err instanceof Error
@@ -189,14 +197,13 @@ export default function ProfileSettingsScreen() {
     <ScrollView
       className="flex-1 bg-background"
       contentContainerClassName="px-4 py-6 gap-6"
-      contentContainerStyle={READING_WIDTH_STYLE}
       keyboardShouldPersistTaps="handled"
     >
       <View className="items-center gap-3">
         <Pressable onPress={handleAvatarPick} disabled={uploading}>
           <Avatar alt={user?.name ?? t("profile.name")} className="size-24">
             {user?.avatar_url ? (
-              <AvatarImage source={authImageSource(user.avatar_url)} />
+              <AvatarImage source={{ uri: user.avatar_url }} />
             ) : null}
             <AvatarFallback>
               <Text className="text-2xl font-semibold text-muted-foreground">

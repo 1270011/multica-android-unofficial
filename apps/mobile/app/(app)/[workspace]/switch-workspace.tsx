@@ -14,9 +14,6 @@
  *   tap. iOS Alert is the platform-correct gate (mobile/CLAUDE.md Principle
  *   3 — iOS native > RNR > discuss).
  *
- * Pending invitations sit above the list with Accept /
- * Decline; accepting offers the switch into the joined workspace.
- *
  * Switching itself stays minimal: `router.dismiss()` to close this sheet,
  * then `router.replace(/${slug}/inbox)`. The downstream WorkspaceRouteLayout
  * handles `setCurrentWorkspace(slug, uuid)` on mount.
@@ -28,13 +25,12 @@ import {
   ScrollView,
   View,
 } from "react-native";
-import { SymbolIcon } from "@/components/ui/symbol-icon";
+import { Image as ExpoImage } from "expo-image";
 import { router } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
 import type { Workspace } from "@multica/core/types";
 import { Text } from "@/components/ui/text";
 import { WorkspaceAvatar } from "@/components/workspace/workspace-avatar";
-import { InvitationList } from "@/components/workspace/invitation-list";
 import { workspaceListOptions } from "@/data/queries/workspaces";
 import { useWorkspaceStore } from "@/data/workspace-store";
 import { useColorScheme } from "@/lib/use-color-scheme";
@@ -80,13 +76,6 @@ export default function SwitchWorkspaceRoute() {
         </View>
       ) : (
         <ScrollView className="flex-1" showsVerticalScrollIndicator={false}>
-          <InvitationList
-            onSwitch={(ws) => {
-              router.dismiss();
-              router.replace(`/${ws.slug}/inbox`);
-            }}
-            className="pb-2 mb-1 border-b border-border"
-          />
           {(data ?? []).map((ws) => (
             <WorkspaceRow
               key={ws.id}
@@ -143,7 +132,11 @@ function WorkspaceRow({
         {workspace.name}
       </Text>
       {active ? (
-        <SymbolIcon name="checkmark" size={16} color={iconTint} />
+        <ExpoImage
+          source="sf:checkmark"
+          tintColor={iconTint}
+          style={{ width: 16, height: 16 }}
+        />
       ) : null}
     </Pressable>
   );

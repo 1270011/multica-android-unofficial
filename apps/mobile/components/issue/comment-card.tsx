@@ -31,7 +31,7 @@ import Animated, {
   withSequence,
   withTiming,
 } from "react-native-reanimated";
-import { Ionicons } from "@/components/ui/ionicons";
+import { Ionicons } from "@expo/vector-icons";
 import type { Reaction, TimelineEntry } from "@multica/core/types";
 import {
   commentLandingTarget,
@@ -42,14 +42,7 @@ import { ActorAvatar } from "@/components/ui/actor-avatar";
 import { useActorLookup } from "@/data/use-actor-name";
 import { timeAgo } from "@/lib/time-ago";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  Markdown,
-  MarkdownLongPressProvider,
-  MarkdownWidthProvider,
-  commentCardContentWidth,
-  usePaneWidth,
-  useTableA11yActions,
-} from "@/lib/markdown";
+import { Markdown } from "@/lib/markdown";
 import { CommentAttachmentList } from "@/components/issue/comment-attachment-list";
 import {
   discardFailedComment,
@@ -60,7 +53,6 @@ import { useAuthStore } from "@/data/auth-store";
 import { useWorkspaceStore } from "@/data/workspace-store";
 import { issueAttachmentsOptions } from "@/data/queries/issues";
 import { useFailedCommentsStore } from "@/data/stores/failed-comments-store";
-import { isOptimisticCommentId } from "@/lib/pending-comments";
 import { useColorScheme } from "@/lib/use-color-scheme";
 import { THEME } from "@/lib/theme";
 import { cn } from "@/lib/utils";
@@ -69,8 +61,6 @@ import { useT } from "@/lib/i18n";
 import { ReactionBar } from "./reaction-bar";
 import { useCommentLongPress } from "./comment-context-menu";
 import { useCommentSelectStore } from "@/data/comment-select-store";
-import { canReplyToThread } from "@/lib/thread-reply";
-import { ThreadReplyButton } from "./thread-reply-button";
 
 interface Props {
   entry: TimelineEntry;
@@ -131,21 +121,18 @@ export function CommentCard({
   // Inbox deep-link target inside a resolved thread expands automatically —
   // otherwise tapping a notification would just reveal a bar with no content
   // and force the user to tap again.
-  useEffect(() => {
-    if (!resolved || !highlightedCommentId) return;
-    if (
-      highlightedCommentId === entry.id ||
-      replies.some((r) => r.id === highlightedCommentId)
-    ) {
-      setExpanded(true);
-    }
-  }, [resolved, highlightedCommentId, entry.id, replies]);
+  const highlightsThread = !!highlightedCommentId && (
+    highlightedCommentId === entry.id ||
+    replies.some((r) => r.id === highlightedCommentId)
+  );
+  const autoExpandTarget = resolved && highlightsThread ? highlightedCommentId : null;
+  const [previousExpandTarget, setPreviousExpandTarget] = useState<typeof autoExpandTarget>(null);
+  if (previousExpandTarget !== autoExpandTarget) {
+    setPreviousExpandTarget(autoExpandTarget);
+    if (autoExpandTarget) setExpanded(true);
+  }
 
   const visibleReplies = replies.filter((reply) => !isDeletedComment(reply));
-  const { getName } = useActorLookup();
-  const rootName =
-    entry.actor_name ||
-    getName(entry.actor_type as "member" | "agent" | null | undefined, entry.actor_id);
   // A deleted reply renders nothing, so a notification pointing at one has no
   // row to flash. Flash the comment just above where it was instead — the
   // expansion above still keys off the original id, which is in this thread
@@ -220,17 +207,6 @@ export function CommentCard({
               />
             </View>
           ))}
-          {/* "Reply" under every thread: replies to the root, so
-           *  the server starts the thread's agent without an @. */}
-          {canReplyToThread(entry) ? (
-            <ThreadReplyButton
-              issueId={issueId}
-              rootId={entry.id}
-              rootContent={entry.content}
-              actorName={rootName}
-              className="-ml-2 -my-2"
-            />
-          ) : null}
         </View>
         <RootHighlightOverlay active={highlightId === entry.id} />
       </View>
@@ -300,17 +276,17 @@ function ResolvedThreadBar({
         className="flex-row items-center gap-2.5 px-4 py-3 rounded-xl bg-surface-1 active:opacity-70"
         style={continuousCorners}
         accessibilityRole="button"
-        accessibilityLabel={t(
-          total === 1 ? "resolved.a11y_folded_one" : "resolved.a11y_folded_other",
-          { authors: authorsLabel, count: total },
-        )}
+        accessibilityLabel={t("resolved.a11y_folded", {
+          authors: authorsLabel,
+          count: total,
+        })}
       >
         <Ionicons name="checkmark-circle" size={18} color={mutedFg} />
         <Text
           className="flex-1 text-sm text-muted-foreground"
           numberOfLines={1}
         >
-          {t(total === 1 ? "resolved.summary_one" : "resolved.summary_other", {
+          {t("resolved.summary", {
             count: total,
             authors: authorsLabel,
           })}
@@ -460,12 +436,8 @@ function CommentBody({
   // normal server-backed comment OR an in-flight optimistic. Only set when
   // the matching `useCreateComment` mutation errored and the entry was
   // intentionally left in the cache to surface inline retry.
+  const { t } = useT("issues");
   const failed = useFailedCommentsStore((s) => s.failed[entry.id]);
-  // Still queued / in flight (offline: TanStack holds the mutation until
-  // the network is back). Rendered with a "Sending…" hint instead of the
-  // reaction bar, and without the long-press menu — there is no server id
-  // to act on yet.
-  const pending = !failed && isOptimisticCommentId(entry.id);
   // Same query as IssueDescription — TanStack dedupes so this fires once
   // per issue regardless of how many comments need to resolve attachments.
   const { data: attachments } = useQuery(
@@ -513,9 +485,6 @@ function CommentBody({
       content: failed.content,
       parentId: failed.parentId,
       attachmentIds: failed.attachmentIds,
-      suppressAgentIds: failed.suppressAgentIds,
-      sentAt: failed.sentAt,
-      knownIds: failed.knownIds,
     });
   }, [failed, qc, wsId, issueId, entry.id, createComment]);
 
@@ -544,10 +513,6 @@ function CommentBody({
   // translucent primary-tint background as the mode cue (no Done pill).
   // Exit: scroll the timeline, leave the issue, or long-press another body.
   const longPress = useCommentLongPress(entry, issueId, issueIdentifier);
-  // Tables pick grid or cards from this width (no measure pass).
-  const markdownWidth = commentCardContentWidth(usePaneWidth());
-  // TalkBack: "Tabelle in Vollansicht öffnen" per table.
-  const tableActions = useTableA11yActions(entry.content);
 
   useEffect(() => {
     if (isSelecting) return;
@@ -561,7 +526,7 @@ function CommentBody({
     // placeholder in packages/views/issues/components/comment-card.tsx.
     return (
       <Text className="text-sm italic text-muted-foreground">
-        This comment was deleted
+        {t("comments.deleted")}
       </Text>
     );
   }
@@ -584,17 +549,11 @@ function CommentBody({
         </Text>
       </View>
       {entry.content ? (
-        <MarkdownWidthProvider value={markdownWidth}>
-          <MarkdownLongPressProvider
-            value={isSelecting || pending ? undefined : longPress.onLongPress}
-          >
-            <Markdown
-              content={entry.content}
-              attachments={attachments}
-              selectable={isSelecting}
-            />
-          </MarkdownLongPressProvider>
-        </MarkdownWidthProvider>
+        <Markdown
+          content={entry.content}
+          attachments={attachments}
+          selectable={isSelecting}
+        />
       ) : null}
       <CommentAttachmentList
         attachments={entry.attachments}
@@ -606,8 +565,6 @@ function CommentBody({
           onRetry={handleRetry}
           onDiscard={handleDiscard}
         />
-      ) : pending ? (
-        <PendingHint />
       ) : (
         <ReactionBar
           reactions={reactions}
@@ -618,42 +575,12 @@ function CommentBody({
     </View>
   );
 
-  if (isSelecting || pending) return body;
+  if (isSelecting) return body;
 
   return (
-    <Pressable
-      onLongPress={longPress.onLongPress}
-      delayLongPress={500}
-      // A custom action list replaces RN's implicit ones, so the long-press
-      // (comment menu) is listed again next to the table actions.
-      accessibilityActions={
-        tableActions.actions.length > 0
-          ? [{ name: "longpress" }, ...tableActions.actions]
-          : undefined
-      }
-      onAccessibilityAction={(e) => {
-        if (tableActions.onAction(e.nativeEvent.actionName)) return;
-        if (e.nativeEvent.actionName === "longpress") longPress.onLongPress();
-      }}
-    >
+    <Pressable onLongPress={longPress.onLongPress} delayLongPress={500}>
       {body}
     </Pressable>
-  );
-}
-
-/** "Sending…" strip under a comment that has not reached the server yet. */
-export function PendingHint() {
-  const { colorScheme } = useColorScheme();
-  const { t } = useT("common");
-  const muted = THEME[colorScheme].mutedForeground;
-  return (
-    <View
-      className="flex-row items-center gap-2 mt-0.5"
-      accessibilityLiveRegion="polite"
-    >
-      <Ionicons name="time-outline" size={14} color={muted} />
-      <Text className="text-xs text-muted-foreground">{t("states.sending")}</Text>
-    </View>
   );
 }
 
@@ -664,7 +591,7 @@ export function PendingHint() {
  * error surface (no parallel toast), so the user always lands on the row
  * they typed if they come back later.
  */
-export function FailedActions({
+function FailedActions({
   error,
   onRetry,
   onDiscard,
