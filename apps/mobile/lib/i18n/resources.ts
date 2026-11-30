@@ -8,6 +8,16 @@ import navigationEn from "@/locales/en/navigation.json";
 import projectsEn from "@/locales/en/projects.json";
 import settingsEn from "@/locales/en/settings.json";
 import workspaceEn from "@/locales/en/workspace.json";
+import authDe from "@/locales/de/auth.json";
+import chatDe from "@/locales/de/chat.json";
+import commonDe from "@/locales/de/common.json";
+import editorDe from "@/locales/de/editor.json";
+import inboxDe from "@/locales/de/inbox.json";
+import issuesDe from "@/locales/de/issues.json";
+import navigationDe from "@/locales/de/navigation.json";
+import projectsDe from "@/locales/de/projects.json";
+import settingsDe from "@/locales/de/settings.json";
+import workspaceDe from "@/locales/de/workspace.json";
 import authZh from "@/locales/zh-Hans/auth.json";
 import chatZh from "@/locales/zh-Hans/chat.json";
 import commonZh from "@/locales/zh-Hans/common.json";
@@ -41,6 +51,18 @@ export const resources = {
     projects: projectsEn,
     settings: settingsEn,
     workspace: workspaceEn,
+  },
+  de: {
+    auth: authDe,
+    chat: chatDe,
+    common: commonDe,
+    editor: editorDe,
+    inbox: inboxDe,
+    issues: issuesDe,
+    navigation: navigationDe,
+    projects: projectsDe,
+    settings: settingsDe,
+    workspace: workspaceDe,
   },
   "zh-Hans": {
     auth: authZh,

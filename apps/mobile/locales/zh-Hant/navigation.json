@@ -8,9 +8,12 @@
   },
   "more_menu": {
     "pinned": "已固定",
-    "issues": "任務",
     "projects": "專案",
-    "account_settings": "帳號設定"
+    "account_settings": "帳號設定",
+    "agents": "AI 代理",
+    "ai_team": "AI 團隊",
+    "autopilots": "自動化",
+    "runtimes": "執行時"
   },
   "routes": {
     "issues": "任務",
@@ -33,6 +36,32 @@
     "runs": "執行",
     "execution_record": "執行記錄",
     "add_resource": "新增資源",
-    "recent": "最近"
+    "recent": "最近",
+    "issue_chat": "聊天",
+    "autopilots": "自動化",
+    "runtimes": "執行時",
+    "autopilot": "自動化詳情",
+    "autopilot_runs": "執行記錄",
+    "autopilot_runs_of": "執行記錄：{{title}}",
+    "wakeup_runs": "喚醒執行記錄",
+    "wakeup_runs_of": "執行：{{agent}}",
+    "hidden_actors": "隱藏成員和AI 代理",
+    "title_filter": "隱藏任務",
+    "mention_sort": "@ 建議排序"
+  },
+  "ai_team": {
+    "segment_label": "檢視",
+    "segment_hint": "開啟檢視列表",
+    "tab_autopilots": "自動化",
+    "tab_wakeups": "喚醒",
+    "autopilots_title": "自動化",
+    "autopilots_placeholder": "自動化列表將在下一個應用版本中提供。在此之前請使用網頁版。",
+    "wakeups_title": "喚醒",
+    "wakeups_placeholder": "工作區所有喚醒的概覽將在下一個應用版本中提供。",
+    "runtimes_title": "執行時",
+    "runtimes_placeholder": "執行時列表將在下一個應用版本中提供。在此之前請使用網頁版。",
+    "feature_missing": "此伺服器不提供該功能。",
+    "detail_empty_title": "未選擇",
+    "detail_empty_body": "請從列表中選擇一項。"
   }
 }

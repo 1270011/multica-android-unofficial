@@ -15,7 +15,7 @@
  * always offered. (MUL-6243)
  */
 import { Pressable, ScrollView, View } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
+import { Ionicons } from "@/components/ui/ionicons";
 import { useColorScheme } from "nativewind";
 import type { IssueStatus } from "@multica/core/types";
 import { Text } from "@/components/ui/text";
@@ -26,7 +26,8 @@ import { THEME } from "@/lib/theme";
 import { useT } from "@/lib/i18n";
 
 interface Props {
-  value: IssueStatus;
+  /** null: no check mark (batch selection with mixed values). */
+  value: IssueStatus | null;
   onChange: (next: IssueStatus) => void;
 }
 
@@ -52,6 +53,7 @@ export function StatusPickerBody({ value, onChange }: Props) {
             <Pressable
               key={option.key}
               onPress={() => onChange(option.key)}
+              testID={`status-option-${option.key}`}
               className="flex-row items-center gap-3 rounded-lg px-3 py-3 active:bg-secondary"
             >
               <StatusIcon

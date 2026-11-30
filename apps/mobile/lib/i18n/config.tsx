@@ -42,6 +42,7 @@ function matchSupportedLocale(candidates: string[]): SupportedLocale {
       return "zh-Hant";
     }
     if (lowered.startsWith("zh")) return "zh-Hans";
+    if (lowered.startsWith("de")) return "de";
     if (lowered.startsWith("en")) return "en";
   }
   return DEFAULT_LOCALE;
@@ -73,9 +74,11 @@ export function MobileI18nProvider({ children }: { children: ReactNode }) {
         if (
           stored !== "system" &&
           stored !== "en" &&
+          stored !== "de" &&
           stored !== "zh-Hans" &&
           stored !== "zh-Hant"
         ) {
+
           return;
         }
         setPreferenceState(stored);

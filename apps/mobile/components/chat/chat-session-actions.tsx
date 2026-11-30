@@ -36,6 +36,7 @@ export function ChatSessionActions({
         iconSize={24}
         onPress={onNewPress}
         accessibilityLabel={t("a11y.new_chat")}
+        testID="chat-new"
       />
     </>
   );

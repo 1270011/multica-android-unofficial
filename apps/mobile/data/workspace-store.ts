@@ -15,7 +15,9 @@
  *   - Cleared on logout
  */
 import { create } from "zustand";
+import { clearAllDrafts } from "./stores/drafts";
 import * as SecureStore from "expo-secure-store";
+import { clearMarkdownSegmentCache } from "@/lib/markdown/segment-cache";
 
 const SLUG_KEY = "multica_current_workspace_slug";
 
@@ -31,11 +33,17 @@ interface WorkspaceState {
   clear: () => Promise<void>;
 }
 
-export const useWorkspaceStore = create<WorkspaceState>((set) => ({
+export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   currentWorkspaceId: null,
   currentWorkspaceSlug: null,
 
   setCurrentWorkspace: async (id, slug) => {
+    // Drafts belong to the workspace they were typed in; the
+    // Markdown split cache holds its comment texts.
+    if (get().currentWorkspaceId !== id) {
+      clearAllDrafts();
+      clearMarkdownSegmentCache();
+    }
     set({ currentWorkspaceId: id, currentWorkspaceSlug: slug });
     await SecureStore.setItemAsync(SLUG_KEY, slug);
   },
@@ -47,6 +55,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set) => ({
   },
 
   clear: async () => {
+    clearAllDrafts();
+    clearMarkdownSegmentCache();
     set({ currentWorkspaceId: null, currentWorkspaceSlug: null });
     await SecureStore.deleteItemAsync(SLUG_KEY);
   },

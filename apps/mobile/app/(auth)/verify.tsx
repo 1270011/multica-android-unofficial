@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { KeyboardAvoidingView, Platform, Pressable, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { router, useLocalSearchParams } from "expo-router";
-import * as Haptics from "expo-haptics";
+import * as Haptics from "@/lib/haptics";
+import * as Clipboard from "@/lib/clipboard";
 import { Text } from "@/components/ui/text";
 import { OtpInput, type OtpInputRef } from "@/components/ui/otp-input";
 import { Button } from "@/components/ui/button";
@@ -10,6 +11,8 @@ import { MulticaLogo } from "@/components/brand/multica-logo";
 import { useAuthStore } from "@/data/auth-store";
 import { i18n, useT } from "@/lib/i18n";
 import { mapAuthError } from "@/lib/auth-error";
+import { extractOtpCode } from "@/lib/otp-paste";
+import { clearClipboard, useClearClipboardPref } from "@/lib/clipboard-clear-pref";
 
 const CODE_LENGTH = 6;
 const RESEND_COOLDOWN_SECONDS = 60;
@@ -24,6 +27,11 @@ export default function Verify() {
   const [cooldown, setCooldown] = useState(RESEND_COOLDOWN_SECONDS);
   const [resending, setResending] = useState(false);
   const otpRef = useRef<OtpInputRef>(null);
+  // Guards a double submit: paste fills the field (which may fire
+  // onComplete) and submits itself.
+  const submittingRef = useRef(false);
+  const [pasteHint, setPasteHint] = useState<string | null>(null);
+  const [clearAfterPaste] = useClearClipboardPref();
   const { t } = useT("auth");
 
   useEffect(() => {
@@ -35,7 +43,8 @@ export default function Verify() {
   }, [cooldown]);
 
   const submit = async (value: string) => {
-    if (!value || !email || submitting) return;
+    if (!value || !email || submitting || submittingRef.current) return;
+    submittingRef.current = true;
     void Haptics.selectionAsync();
     setSubmitting(true);
     setError(null);
@@ -47,9 +56,36 @@ export default function Verify() {
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
       setError(mapAuthError(err, t("verify.verify_failed"), (key) => i18n.t(`auth:${key}`)));
       setSubmitting(false);
+      submittingRef.current = false;
       otpRef.current?.clear();
       setCode("");
     }
+  };
+
+  // paste the code without focusing the field, like the
+  // server-setup paste buttons. Only a clear six-digit code is taken over.
+  const onPaste = async () => {
+    if (submitting) return;
+    let raw = "";
+    try {
+      raw = await Clipboard.getStringAsync();
+    } catch {
+      raw = "";
+    }
+    const pasted = extractOtpCode(raw, CODE_LENGTH);
+    if (!pasted) {
+      setPasteHint(t("verify.paste_none"));
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+      return;
+    }
+    setPasteHint(null);
+    setError(null);
+    // Like the other paste buttons: the code leaves the
+    // clipboard unless the user switched that off.
+    if (clearAfterPaste) void clearClipboard();
+    otpRef.current?.setValue(pasted);
+    setCode(pasted);
+    void submit(pasted);
   };
 
   const onResend = async () => {
@@ -99,6 +135,22 @@ export default function Verify() {
               autoFocus
               editable={!submitting}
             />
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={submitting}
+              onPress={onPaste}
+              accessibilityLabel={t("verify.paste_a11y")}
+              className="min-h-11"
+              testID="verify-paste"
+            >
+              <Text>{t("verify.paste")}</Text>
+            </Button>
+            {pasteHint ? (
+              <Text className="text-sm text-muted-foreground text-center" accessibilityLiveRegion="polite">
+                {pasteHint}
+              </Text>
+            ) : null}
             {error ? (
               <Text className="text-sm text-destructive">{error}</Text>
             ) : null}

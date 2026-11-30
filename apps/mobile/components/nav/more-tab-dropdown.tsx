@@ -6,7 +6,10 @@
  * parity with Inbox / My Issues / Chat).
  *
  * The wrapper View is absolute-positioned over the More tab's screen
- * rect (right 25%, bottom = safe-area, height = tab bar). It uses
+ * rect (right 25%, bottom = safe-area, height = tab bar); in rail mode
+ * as a 1 dp point at the rail's top right edge, so the popover
+ * opens beside the rail.
+ * The rect comes from `moreMenuPlacement` in lib/nav-layout.ts. It uses
  * `pointerEvents="box-none"` so taps pass through to the real tab
  * button underneath; we open the dropdown imperatively from the tab's
  * `listeners.tabPress` via the exposed `TriggerRef.open()`. The
@@ -23,7 +26,7 @@
  * leaves the real tab button entirely alone.
  *
  * Visual conventions inside the popover (apps/mobile/CLAUDE.md):
- *   - All glyphs are SF Symbols rendered via expo-image (`sf:` source),
+ *   - Glyphs go through `SymbolIcon` (SF Symbol on iOS, Ionicon on Android),
  *     so they share the visual language of the bottom tab bar icons.
  *   - All colours route through THEME tokens (foreground /
  *     mutedForeground / secondary), so dark mode is automatic.
@@ -36,7 +39,8 @@
  */
 import { useMemo } from "react";
 import { Image, Pressable, View } from "react-native";
-import { Image as ExpoImage } from "expo-image";
+import { SymbolIcon, type SymbolName } from "@/components/ui/symbol-icon";
+import { authImageSource } from "@/lib/image-source";
 import { router, usePathname } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -52,40 +56,56 @@ import {
 import { Text } from "@/components/ui/text";
 import { WorkspaceAvatar } from "@/components/workspace/workspace-avatar";
 import { workspaceListOptions } from "@/data/queries/workspaces";
+import { useOpenInvitationCount } from "@/components/workspace/invitation-list";
 import { useAuthStore } from "@/data/auth-store";
 import { useWorkspaceStore } from "@/data/workspace-store";
 import { useT } from "@/lib/i18n";
+import { aiTeamEntries, type AiTeamEntryKey } from "@/lib/ai-team";
+import { useAiTeamGates } from "@/components/ai-team/use-ai-team-gates";
 import { useColorScheme } from "@/lib/use-color-scheme";
 import { THEME } from "@/lib/theme";
 import { cn } from "@/lib/utils";
-
-// iOS bottom tab bar default height (above safe-area). React Navigation
-// doesn't expose this as a layout constant, but the value is stable
-// across Expo Router 55 / RN Screens 4 — see BottomTabBar.tsx in
-// @react-navigation/bottom-tabs (`styles.tab` has no explicit height;
-// the container settles at 49 from the inner padding + icon size).
-const TAB_BAR_HEIGHT = 49;
+import { moreMenuPlacement, type NavMode } from "@/lib/nav-layout";
 
 interface NavItem {
-  labelKey: "more_menu.pinned" | "more_menu.issues" | "more_menu.projects";
-  /** SF Symbol name, rendered via expo-image `source: "sf:<name>"`. */
-  icon: string;
+  labelKey:
+    | "more_menu.pinned"
+    | "more_menu.projects"
+    | "more_menu.agents"
+    | "more_menu.autopilots"
+    | "more_menu.runtimes";
+  /** Glyph name — SF Symbol on iOS, mapped Ionicon on Android (SymbolIcon). */
+  icon: SymbolName;
   /** Path under /:slug/ — final href is `/${slug}${path}`. */
   path: string;
 }
 
 const NAV_ITEMS: NavItem[] = [
   { labelKey: "more_menu.pinned", icon: "pin", path: "/more/pins" },
-  { labelKey: "more_menu.issues", icon: "list.bullet", path: "/more/issues" },
+  // No "Issues" entry since 2.0: the whole workspace is the tab
+  // "All" of My Issues; `more/issues` only redirects there.
   { labelKey: "more_menu.projects", icon: "square.stack", path: "/more/projects" },
 ];
 
+// "AI Team" group: Agents,
+// Autopilots (with the Wakeups segment) and Runtimes. Entries the server
+// does not serve (404) are left out by `aiTeamEntries`; Skills and Usage
+// join the group later.
+const AI_TEAM_ITEM: Record<AiTeamEntryKey, Omit<NavItem, "path">> = {
+  agents: { labelKey: "more_menu.agents", icon: "person.2" },
+  autopilots: { labelKey: "more_menu.autopilots", icon: "bolt" },
+  runtimes: { labelKey: "more_menu.runtimes", icon: "server.rack" },
+};
+
 export function MoreTabDropdownAnchor({
   triggerRef,
+  navMode,
 }: {
   triggerRef: React.RefObject<TriggerRef | null>;
+  navMode: NavMode;
 }) {
   const insets = useSafeAreaInsets();
+  const placement = moreMenuPlacement(navMode, insets);
   const slug = useWorkspaceStore((s) => s.currentWorkspaceSlug);
   const user = useAuthStore((s) => s.user);
   const pathname = usePathname();
@@ -93,6 +113,12 @@ export function MoreTabDropdownAnchor({
   const { t } = useT("navigation");
   const theme = THEME[colorScheme];
   const currentWorkspace = useCurrentWorkspace(slug);
+  const wsId = useWorkspaceStore((s) => s.currentWorkspaceId);
+  const gates = useAiTeamGates(wsId);
+  const aiTeamItems: NavItem[] = aiTeamEntries(gates).map((e) => ({
+    ...AI_TEAM_ITEM[e.key],
+    path: e.path,
+  }));
 
   const isActive = (path: string) => {
     if (!slug) return false;
@@ -100,17 +126,22 @@ export function MoreTabDropdownAnchor({
     return pathname === target || pathname.startsWith(target + "/");
   };
 
-  return (
-    <View
-      pointerEvents="box-none"
-      style={{
-        position: "absolute",
-        right: 0,
-        bottom: insets.bottom,
-        width: "25%",
-        height: TAB_BAR_HEIGHT,
-      }}
+  const renderItem = (item: NavItem) => (
+    <DropdownMenuItem
+      key={item.path}
+      onPress={() => slug && router.push(`/${slug}${item.path}`)}
+      accessibilityRole="menuitem"
+      accessibilityLabel={t(item.labelKey)}
+      accessibilityState={{ selected: isActive(item.path) }}
+      className={cn("h-9 gap-3", isActive(item.path) && "bg-secondary")}
     >
+      <SymbolIcon name={item.icon} size={18} color={theme.foreground} />
+      <Text className="text-sm text-foreground">{t(item.labelKey)}</Text>
+    </DropdownMenuItem>
+  );
+
+  return (
+    <View pointerEvents="box-none" style={placement.anchor}>
       <DropdownMenu>
         <DropdownMenuTrigger ref={triggerRef} asChild>
           {/* Invisible, non-tappable: the real tab button below catches
@@ -126,8 +157,8 @@ export function MoreTabDropdownAnchor({
         </DropdownMenuTrigger>
 
         <DropdownMenuContent
-          side="top"
-          align="end"
+          side={placement.side}
+          align={placement.align}
           sideOffset={6}
           className="w-72 p-2"
         >
@@ -150,24 +181,17 @@ export function MoreTabDropdownAnchor({
 
           <DropdownMenuSeparator />
 
-          {NAV_ITEMS.map((item) => (
-            <DropdownMenuItem
-              key={item.path}
-              onPress={() => slug && router.push(`/${slug}${item.path}`)}
-              accessibilityLabel={t(item.labelKey)}
-              className={cn(
-                "h-9 gap-3",
-                isActive(item.path) && "bg-secondary",
-              )}
-            >
-              <ExpoImage
-                source={`sf:${item.icon}`}
-                tintColor={theme.foreground}
-                style={{ width: 18, height: 18 }}
-              />
-              <Text className="text-sm text-foreground">{t(item.labelKey)}</Text>
-            </DropdownMenuItem>
-          ))}
+          {NAV_ITEMS.map(renderItem)}
+
+          <DropdownMenuSeparator />
+
+          <Text
+            className="px-2 pt-1 pb-0.5 text-xs font-medium text-muted-foreground"
+            accessibilityRole="header"
+          >
+            {t("more_menu.ai_team")}
+          </Text>
+          {aiTeamItems.map(renderItem)}
         </DropdownMenuContent>
       </DropdownMenu>
     </View>
@@ -195,11 +219,12 @@ function UserCard({
     <DropdownMenuItem
       onPress={onPress}
       className="h-12 gap-3"
+      accessibilityRole="menuitem"
       accessibilityLabel={t("more_menu.account_settings")}
     >
       {user?.avatar_url ? (
         <Image
-          source={{ uri: user.avatar_url }}
+          source={authImageSource(user.avatar_url)}
           className="size-8 rounded-full bg-muted"
         />
       ) : (
@@ -225,11 +250,7 @@ function UserCard({
           </Text>
         ) : null}
       </View>
-      <ExpoImage
-        source="sf:chevron.right"
-        tintColor={chevronTint}
-        style={{ width: 12, height: 12 }}
-      />
+      <SymbolIcon name="chevron.right" size={12} color={chevronTint} />
     </DropdownMenuItem>
   );
 }
@@ -262,17 +283,27 @@ function WorkspaceCard({
 }) {
   const { t } = useT("navigation");
   const { data } = useQuery(workspaceListOptions());
-  const canSwitch = (data?.length ?? 0) > 1;
+  // Pending invitations also open the switcher, where they can be accepted —
+  // a single-workspace user is exactly who gets invited.
+  const invitationCount = useOpenInvitationCount();
+  const canSwitch = (data?.length ?? 0) > 1 || invitationCount > 0;
+  const invitationText =
+    invitationCount > 0
+      ? t("workspace:invitations.pending_count", { count: invitationCount })
+      : null;
 
   return (
     <DropdownMenuItem
       onPress={onPress}
       disabled={!canSwitch}
       className="h-12 gap-3"
+      accessibilityRole="menuitem"
       accessibilityLabel={
         canSwitch
-          ? t("settings:workspace.switch")
-          : currentWorkspaceName ?? t("settings:account.workspace")
+          ? invitationText
+            ? `${t("settings:workspace.switch")}, ${invitationText}`
+            : t("settings:workspace.switch")
+          : `${currentWorkspaceName ?? t("settings:account.workspace")}, ${t("settings:workspace.only_one")}`
       }
     >
       <WorkspaceAvatar
@@ -287,13 +318,22 @@ function WorkspaceCard({
         >
           {currentWorkspaceName ?? t("settings:account.workspace")}
         </Text>
+        {/* Single-workspace users: say why the row does nothing. */}
+        {!canSwitch ? (
+          <Text className="text-xs text-muted-foreground" numberOfLines={1}>
+            {t("settings:workspace.only_one")}
+          </Text>
+        ) : invitationText ? (
+          <Text className="text-xs text-primary" numberOfLines={1}>
+            {invitationText}
+          </Text>
+        ) : null}
       </View>
+      {invitationText ? (
+        <View className="size-2 rounded-full bg-brand" pointerEvents="none" />
+      ) : null}
       {canSwitch ? (
-        <ExpoImage
-          source="sf:chevron.right"
-          tintColor={chevronTint}
-          style={{ width: 12, height: 12 }}
-        />
+        <SymbolIcon name="chevron.right" size={12} color={chevronTint} />
       ) : null}
     </DropdownMenuItem>
   );

@@ -9,10 +9,6 @@
  *     session, `sending` flips true and we replace the Send button slot
  *     with a Stop affordance (filled foreground bg + stop glyph). Tap →
  *     `onStop()` cancels the in-flight task.
- *   - **Send during a reply**: when the server accepts follow-ups
- *     (`allowSendWhileSending`), typed content swaps Stop for Send, which
- *     asks to add the message to the running reply, plus a Queue action
- *     for the next turn. Mirrors web's ChatInput action slot.
  *   - **Mention picker mode=chat**: chat is user ↔ single agent so
  *     @member / @agent / @squad / @all are noise + would notify the
  *     wrong people. Picker route honors `?mode=chat` and surfaces only
@@ -33,7 +29,7 @@
 import { useCallback } from "react";
 import { Pressable, View } from "react-native";
 import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
-import * as Haptics from "expo-haptics";
+import * as Haptics from "@/lib/haptics";
 import { MessageComposer } from "@/components/composer/message-composer";
 import { useWorkspaceStore } from "@/data/workspace-store";
 import { useColorScheme } from "@/lib/use-color-scheme";
@@ -48,11 +44,7 @@ interface Props {
   /** Send the serialised markdown content + the completed attachments'
    *  server ids. Caller resets the input by setting `value=""` after a
    *  successful send. */
-  onSend: (
-    content: string,
-    attachmentIds: string[],
-    options?: { queue?: boolean },
-  ) => Promise<void> | void;
+  onSend: (content: string, attachmentIds: string[]) => Promise<void> | void;
   /** Cancel the in-flight agent task. Only callable while `sending===true`. */
   onStop: () => void;
   /** True while an agent task is running for the active session. The
@@ -60,9 +52,10 @@ interface Props {
   sending: boolean;
   /** Queued tasks remain busy, but do not expose Stop without draft restore. */
   allowStop?: boolean;
-  /** The server accepts sends while `sending` (queue-capable). Older
-   *  servers keep the composer stop-only during a run. */
-  allowSendWhileSending?: boolean;
+  /** The server accepts follow-ups while a run is busy (`supports_queue`):
+   *  typing and Send stay available and a sent message joins the queue
+   **/
+  allowQueue?: boolean;
   /** Hard-disable typing + send. Used when there's no usable agent in the
    *  workspace or the session is archived (legacy). */
   disabled?: boolean;
@@ -79,7 +72,7 @@ export function ChatComposer({
   onStop,
   sending,
   allowStop = true,
-  allowSendWhileSending = false,
+  allowQueue = false,
   disabled = false,
   disabledReason,
 }: Props) {
@@ -90,15 +83,13 @@ export function ChatComposer({
     async ({
       content,
       attachmentIds,
-      queue,
     }: {
       content: string;
       attachmentIds: string[];
-      queue: boolean;
     }) => {
       // `onSend` may be sync or async; await is safe in both cases. If it
       // throws, MessageComposer's catch restores text + chips.
-      await onSend(content, attachmentIds, queue ? { queue: true } : undefined);
+      await onSend(content, attachmentIds);
     },
     [onSend],
   );
@@ -120,13 +111,17 @@ export function ChatComposer({
         params: { workspace: wsSlug ?? "", mode: "chat" },
       }}
       placeholder={
-        sending && !allowSendWhileSending
-          ? t("composer.working")
+        sending
+          ? allowQueue
+            ? t("composer.working_queue")
+            : t("composer.working")
           : t("composer.message")
       }
       pillLabel={
         sending
-          ? t("composer.working")
+          ? allowQueue
+            ? t("composer.working_queue")
+            : t("composer.working")
           : disabled
             ? (disabledReason ?? t("composer.unavailable"))
             : t("composer.message")
@@ -135,9 +130,8 @@ export function ChatComposer({
       disabled={disabled}
       disabledReason={disabledReason}
       isSending={sending}
+      allowSubmitWhileRunning={allowQueue}
       renderStop={allowStop ? () => <StopButton onPress={handleStop} /> : undefined}
-      allowSubmitWhileSending={allowSendWhileSending}
-      queueAction={{ accessibilityLabel: t("composer.queue") }}
       manageKeyboard={false}
     />
   );

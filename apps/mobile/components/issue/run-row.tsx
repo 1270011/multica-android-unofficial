@@ -2,47 +2,40 @@
  * Single row inside the agent-runs formSheet route
  * (`app/(app)/[workspace]/issue/[id]/runs.tsx`). Same component for active
  * and past tasks —
- * the trailing Cancel button is available for every cancellable status,
- * and the status badge / colour swaps based on the AgentTask.status enum.
+ * the trailing Cancel button is conditional on `status in {queued,
+ * dispatched, running}`, and the status badge / colour swaps based on the
+ * AgentTask.status enum.
  *
- * Terminal runs open their persisted execution record. Active rows keep the
- * cancel affordance and are not links: this route is for historical records.
+ * Tapping a row opens its transcript inside the Runs sheet
+ * (components/issue/run-transcript.tsx).
  */
-import { Pressable, View } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
-import { useColorScheme } from "nativewind";
-import { router } from "expo-router";
+import { Alert, Pressable, View } from "react-native";
 import type { AgentTask } from "@multica/core/types";
 import { Text } from "@/components/ui/text";
 import { ActorAvatar } from "@/components/ui/actor-avatar";
-import { RunCancelButton } from "./run-cancel-button";
+import { useCancelTask } from "@/data/mutations/issues";
 import { useActorLookup } from "@/data/use-actor-name";
 import { runFailureBadgeLabel } from "@/lib/run-failure-badge";
 import { timeAgo } from "@/lib/time-ago";
 import { useT } from "@/lib/i18n";
-import { isCancellableRunStatus, runTranscriptRoute } from "@/lib/run-transcript";
-import { useWorkspaceStore } from "@/data/workspace-store";
-import { THEME } from "@/lib/theme";
 
 interface Props {
   task: AgentTask;
-  issueId: string;
+  /** Omit for a read-only row: no Cancel. */
+  issueId?: string;
+  onOpen?: () => void;
 }
 
-const TERMINAL_STATUSES: readonly AgentTask["status"][] = [
-  "completed",
-  "failed",
-  "cancelled",
+const ACTIVE_STATUSES: readonly AgentTask["status"][] = [
+  "queued",
+  "dispatched",
+  "running",
 ];
 
-export function RunRow({ task, issueId }: Props) {
+export function RunRow({ task, issueId, onOpen }: Props) {
   const { getName } = useActorLookup();
   const { t } = useT("issues");
-  const { colorScheme } = useColorScheme();
-  const theme = THEME[colorScheme === "dark" ? "dark" : "light"];
-  const workspace = useWorkspaceStore((s) => s.currentWorkspaceSlug);
-  const isActive = isCancellableRunStatus(task.status);
-  const isTerminal = TERMINAL_STATUSES.includes(task.status);
+  const isActive = ACTIVE_STATUSES.includes(task.status);
   const summary =
     task.trigger_summary?.trim() || fallbackSummary(task, t);
   // Past tasks use completed_at when present (server fills it for terminal
@@ -50,10 +43,17 @@ export function RunRow({ task, issueId }: Props) {
   // long it's been waiting.
   const timestamp = task.completed_at || task.created_at;
 
-  const content = (
-    <>
+  return (
+    <View className="flex-row items-start gap-3 py-2">
       <ActorAvatar type="agent" id={task.agent_id} size={28} showPresence />
-      <View className="flex-1 gap-1">
+      <Pressable
+        onPress={onOpen}
+        disabled={!onOpen}
+        accessibilityRole="button"
+        accessibilityHint={onOpen ? t("runs.open_transcript") : undefined}
+        testID={`run-row-${task.id}`}
+        className="flex-1 gap-1 active:opacity-70"
+      >
         <Text
           className="text-sm text-foreground"
           numberOfLines={2}
@@ -67,31 +67,11 @@ export function RunRow({ task, issueId }: Props) {
             {timestamp ? timeAgo(timestamp) : ""}
           </Text>
         </View>
-      </View>
-      {isActive ? <RunCancelButton taskId={task.id} issueId={issueId} /> : null}
-      {isTerminal ? (
-        <Ionicons
-          name="chevron-forward"
-          size={16}
-          color={theme.mutedForeground}
-        />
+      </Pressable>
+      {isActive && issueId ? (
+        <CancelButton taskId={task.id} issueId={issueId} />
       ) : null}
-    </>
-  );
-
-  if (!isTerminal || !workspace) {
-    return <View className="flex-row items-start gap-3 py-2">{content}</View>;
-  }
-
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={t("runs.open_transcript", { summary })}
-      onPress={() => router.push(runTranscriptRoute(workspace, issueId, task.id))}
-      className="flex-row items-start gap-3 py-2 active:opacity-60"
-    >
-      {content}
-    </Pressable>
+    </View>
   );
 }
 
@@ -112,6 +92,44 @@ function StatusBadge({ task }: { task: AgentTask }) {
     }
   }
   return <Text className={`text-xs ${cls}`}>{label}</Text>;
+}
+
+function CancelButton({
+  taskId,
+  issueId,
+}: {
+  taskId: string;
+  issueId: string;
+}) {
+  const mutation = useCancelTask(issueId);
+  const { t } = useT("issues");
+
+  const onPress = () => {
+    Alert.alert(
+      t("cancel.title"),
+      t("cancel.message"),
+      [
+        { text: t("cancel.keep_running"), style: "cancel" },
+        {
+          text: t("cancel.cancel_task"),
+          style: "destructive",
+          onPress: () => mutation.mutate(taskId),
+        },
+      ],
+    );
+  };
+
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={mutation.isPending}
+      className="px-3 py-1.5 rounded-md bg-secondary active:opacity-70"
+    >
+      <Text className="text-xs font-medium text-foreground">
+        {t("common:actions.cancel")}
+      </Text>
+    </Pressable>
+  );
 }
 
 function fallbackSummary(

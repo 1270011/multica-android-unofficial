@@ -2,16 +2,19 @@ import { describe, expect, it } from "vitest";
 import { InboxListSchema, InboxUnreadSummarySchema } from "./schemas";
 
 /**
- * Tests for mobile's CLIENT-SIDE parsing of GET /api/inbox. These are
- * hand-written fixtures run against `InboxListSchema`; they pin how this client
- * reacts to a payload and cannot fail when the Go server starts sending
- * something new.
+ * Tests for mobile's CLIENT-SIDE parsing of GET /api/inbox.
  *
- * `details` is free-form JSON on the server and some producers write numbers
- * (children_done stores `total` and `stage` as ints). The endpoint parses an
- * ARRAY and `listInbox` falls back to `EMPTY_INBOX_LIST` on failure, so a
- * strict per-value type would blank the entire Inbox for one row. The schema
- * therefore normalizes values instead of rejecting them.
+ * Scope, stated precisely because the name of this file used to overclaim:
+ * these are hand-written fixtures run against `InboxListSchema`. They pin how
+ * this client REACTS to a given payload. They cannot fail when the Go server
+ * starts sending something new — nothing here executes server code.
+ *
+ * There is NO server-side guarantee that `details` values are strings: the
+ * services marshal `map[string]any` (children_done total/stage, delegated
+ * failure max_attempts, nullable source_context_id). The schema therefore
+ * normalises values (lib/inbox-details.ts) and validates rows one by one, so
+ * a single odd row can never empty the whole inbox again (the
+ * MUL-5483 `child_count` incident was the same failure mode).
  */
 describe("inbox list schema", () => {
   it("parses a row shaped like the documented server payload", () => {
@@ -39,64 +42,55 @@ describe("inbox list schema", () => {
     expect(parsed.success && parsed.data[0]?.details?.to).toBe("in_review");
   });
 
-  it("stringifies numeric and boolean details values", () => {
+  it("stringifies numeric details values instead of rejecting the row", () => {
+    // Real payloads carry numbers: `children_done` sends total/stage as
+    // integers, delegated-failure exhaustion sends max_attempts. Before
+    // one such row made the WHOLE inbox render empty.
     const row = {
       id: "inbox-2",
       recipient_type: "member",
       type: "children_done",
-      details: { total: 3, stage: 0, all: true, rule: "child_done" },
+      details: { rule: "child_done", total: 3, stage: 2, notified: true, gone: null },
     };
 
-    const parsed = InboxListSchema.parse([row]);
-    expect(parsed[0]?.details).toEqual({
-      total: "3",
-      stage: "0",
-      all: "true",
+    const parsed = InboxListSchema.safeParse([row]);
+    expect(parsed.success).toBe(true);
+    expect(parsed.success && parsed.data[0]?.details).toEqual({
       rule: "child_done",
+      total: "3",
+      stage: "2",
+      notified: "true",
     });
   });
 
-  it("drops non-scalar details values instead of failing the row", () => {
-    const row = {
-      id: "inbox-3",
-      recipient_type: "member",
-      type: "children_done",
-      details: { total: 2, stages: [{ stage: 1 }], extra: null, nested: { a: "b" } },
-    };
-
-    const parsed = InboxListSchema.parse([row]);
-    expect(parsed[0]?.details).toEqual({ total: "2" });
-  });
-
-  it("reads a non-object details value as null", () => {
-    const parsed = InboxListSchema.parse([
-      { id: "inbox-4", recipient_type: "member", type: "status_changed", details: "oops" },
-      { id: "inbox-5", recipient_type: "member", type: "status_changed" },
-    ]);
-    expect(parsed[0]?.details).toBeNull();
-    expect(parsed[1]?.details).toBeNull();
-  });
-
-  it("keeps every row when one notification has numeric details", () => {
-    // Regression for #11331: a children_done row with a numeric total used to
-    // fail the array parse, and the whole Inbox rendered empty.
+  it("drops only the malformed row, never the whole list", () => {
     const good = {
-      id: "inbox-6",
+      id: "inbox-3",
       recipient_type: "member",
       type: "status_changed",
       details: { from: "todo", to: "in_review" },
     };
-    const numeric = {
-      id: "inbox-7",
+    // No `id` at all — the row cannot be keyed or acted on, so it is dropped.
+    const bad = {
       recipient_type: "member",
-      type: "children_done",
-      details: { total: 3 },
+      type: "status_changed",
     };
 
-    const parsed = InboxListSchema.parse([good, numeric]);
-    expect(parsed.map((item) => item.id)).toEqual(["inbox-6", "inbox-7"]);
-    expect(parsed[0]?.details?.to).toBe("in_review");
-    expect(parsed[1]?.details?.total).toBe("3");
+    const parsed = InboxListSchema.safeParse([good, bad, good]);
+    expect(parsed.success).toBe(true);
+    expect(parsed.success && parsed.data.map((i) => i.id)).toEqual([
+      "inbox-3",
+      "inbox-3",
+    ]);
+  });
+
+  it("accepts null details and a missing details key", () => {
+    const parsed = InboxListSchema.safeParse([
+      { id: "a", recipient_type: "member", type: "mentioned", details: null },
+      { id: "b", recipient_type: "member", type: "mentioned" },
+    ]);
+    expect(parsed.success).toBe(true);
+    expect(parsed.success && parsed.data.map((i) => i.details)).toEqual([null, null]);
   });
 
   it("renders an unknown server type instead of dropping the row", () => {
@@ -104,7 +98,7 @@ describe("inbox list schema", () => {
     // "render every inbox type, never silently drop a category" parity rule: a
     // type this build has never heard of must still parse.
     const future = {
-      id: "inbox-8",
+      id: "inbox-5",
       recipient_type: "member",
       type: "some_future_type",
       details: { anything: "still a string" },
@@ -161,5 +155,25 @@ describe("inbox unread summary schema", () => {
     expect(
       InboxUnreadSummarySchema.safeParse([{ count: 3 }]).success,
     ).toBe(false);
+  });
+
+  it("keeps issue_priority, and leaves it undefined when an older server omits it", () => {
+    const base = {
+      id: "inbox-p",
+      type: "status_changed",
+      issue_id: "issue-1",
+      title: "t",
+      read: false,
+      archived: false,
+      created_at: "2026-10-16T00:00:00Z",
+      details: {},
+    };
+    const parsed = InboxListSchema.parse([
+      { ...base, issue_priority: "high" },
+      { ...base, id: "inbox-null", issue_priority: null },
+      { ...base, id: "inbox-bogus", issue_priority: "bogus" },
+      { ...base, id: "inbox-old" },
+    ]);
+    expect(parsed.map((i) => i.issue_priority)).toEqual(["high", null, null, undefined]);
   });
 });

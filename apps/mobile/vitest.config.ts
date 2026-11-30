@@ -19,6 +19,8 @@ import path from "node:path";
 // App configuration tests also run here to cover native prebuild options
 // across environment variants without loading React Native.
 export default defineConfig({
+  // React Native global; lib/debug-token-login.ts reads it at module load.
+  define: { __DEV__: "true" },
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "."),
@@ -36,5 +38,15 @@ export default defineConfig({
       "components/issue/timeline-list.test.ts",
     ],
     passWithNoTests: true,
+    // Used by `vitest run --coverage`:
+    // every lib/ and data/ file counts, also those no test imports yet.
+    coverage: {
+      provider: "v8",
+      include: ["lib/**/*.{ts,tsx}", "data/**/*.{ts,tsx}"],
+      exclude: ["**/*.test.ts"],
+      reporter: ["json-summary", "text-summary"],
+      reportsDirectory: "reports/coverage/unit",
+      reportOnFailure: true,
+    },
   },
 });

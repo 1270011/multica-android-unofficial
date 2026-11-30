@@ -22,6 +22,8 @@
 import { api, ApiError } from "./api";
 import { commitRenewedToken, getToken } from "./secure-storage";
 import { currentSessionEpoch, sessionEpochChanged } from "./session-epoch";
+import { logger } from "@/lib/logger";
+import { handOverSession } from "@/lib/notify/session";
 
 /**
  * How long to wait after a FAILED check before another is allowed, by
@@ -127,6 +129,8 @@ export async function renewSessionNow(): Promise<void> {
       // clear the in-memory token too, so stay out of its way.
       if (sessionEpochChanged(epochAtStart)) return;
       api.setToken(result.token);
+      // Only a committed renewal reaches the notification service.
+      handOverSession(result.token);
     } catch (err) {
       // A 401 has already been routed to the sign-out path by the client's
       // onUnauthorized hook. Everything else — airplane mode, a captive
@@ -135,7 +139,7 @@ export async function renewSessionNow(): Promise<void> {
       // this failed inside is still closing.
       scheduleRetryAfterFailure();
       if (!(err instanceof ApiError) || err.status !== 401) {
-        console.log("[auth] session renewal deferred", err);
+        logger.log("[auth] session renewal deferred", err);
       }
     } finally {
       inFlight = null;

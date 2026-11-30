@@ -39,23 +39,23 @@ export function useDeleteChatSession() {
 
   return useMutation({
     mutationFn: (id: string) => api.deleteChatSession(id),
-    onMutate: async (id) => {
-      const key = chatKeys.sessions(wsId);
-      await qc.cancelQueries({ queryKey: key });
-      const prev = qc.getQueryData<ChatSession[]>(key);
-      qc.setQueryData<ChatSession[]>(key, (old) =>
-        old ? old.filter((s) => s.id !== id) : old,
-      );
-      return { prev, key };
-    },
-    onError: (_err, _id, ctx) => {
-      if (ctx?.prev) qc.setQueryData(ctx.key, ctx.prev);
+    // Delete awaits the server (root AGENTS.md "do not optimistically
+    // delete"): the row leaves the list only after the server agreed.
+    onSuccess: (_data, id) => {
+      const drop = (old: ChatSession[] | undefined) => old?.filter((s) => s.id !== id);
+      qc.setQueryData<ChatSession[]>(chatKeys.sessions(wsId), drop);
+      qc.setQueryData<ChatSession[]>(chatKeys.archivedSessions(wsId), drop);
     },
     onSettled: (_data, _err, id) => {
       qc.invalidateQueries({ queryKey: chatKeys.sessions(wsId) });
-      // Detail-side caches the screen may still hold for this id.
-      qc.removeQueries({ queryKey: chatKeys.messages(id) });
-      qc.removeQueries({ queryKey: chatKeys.pendingTask(id) });
+      // Deleting from the Archive view: refresh it too.
+      qc.invalidateQueries({ queryKey: chatKeys.archivedSessions(wsId) });
+      // Detail-side caches the screen may still hold for this id — only
+      // once it is really gone; a failed delete keeps the chat usable.
+      if (!_err) {
+        qc.removeQueries({ queryKey: chatKeys.messages(id) });
+        qc.removeQueries({ queryKey: chatKeys.pendingTask(id) });
+      }
     },
   });
 }

@@ -96,6 +96,8 @@ vi.mock("./issue-description", () => ({ IssueDescription: "IssueDescription" }))
 vi.mock("./issue-reaction-row", () => ({ IssueReactionRow: "IssueReactionRow" }));
 vi.mock("./activity-row", () => ({ ActivityRow: "ActivityRow" }));
 vi.mock("./comment-card", () => ({ CommentCard: "CommentCard" }));
+vi.mock("./wakeups-section", () => ({ WakeupsSection: "WakeupsSection" }));
+vi.mock("./sub-issues-section", () => ({ SubIssuesSection: "SubIssuesSection" }));
 vi.mock("@/data/stores/last-viewed-store", () => ({
   useLastViewedStore: Object.assign(
     (select: (state: unknown) => unknown) => select({ markViewed: vi.fn() }),

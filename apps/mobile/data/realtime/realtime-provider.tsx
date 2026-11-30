@@ -40,18 +40,11 @@ import { useAuthStore } from "@/data/auth-store";
 import { useWorkspaceStore } from "@/data/workspace-store";
 import { getToken } from "@/data/secure-storage";
 import { api } from "@/data/api";
+import { getCfAccessHeaders, getServerBaseUrl } from "@/data/server-config-store";
+import { wsUrlFor } from "@/lib/server-config";
+import { CLIENT_OS } from "@/lib/client-os";
 import { WSClient } from "./ws-client";
-
-const API_URL = process.env.EXPO_PUBLIC_API_URL;
-
-if (!API_URL) {
-  // ApiClient already throws on this; keeping a defensive check here
-  // avoids a confusing "URL constructor failed" deep in WSClient.
-  throw new Error("EXPO_PUBLIC_API_URL is not set");
-}
-
-// http(s)://host → ws(s)://host/ws
-const WS_URL = `${API_URL.replace(/^http/, "ws")}/ws`;
+import { logger } from "@/lib/logger";
 
 const RealtimeContext = createContext<WSClient | null>(null);
 
@@ -93,9 +86,15 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
     void (async () => {
       const token = await getToken();
       if (cancelled || !token) return;
+      // Resolved per connection, not at module load: the user can change
+      // the server in Settings, and the provider remounts on sign-in.
+      const baseUrl = getServerBaseUrl();
+      if (!baseUrl) return;
 
       ws = new WSClient({
-        url: WS_URL,
+        url: wsUrlFor(baseUrl),
+        headers: getCfAccessHeaders(),
+        clientOs: CLIENT_OS,
         token,
         // Re-read per connection rather than reusing the token captured
         // above: a session renewed since this effect ran would otherwise keep
@@ -103,7 +102,7 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
         getToken: () => api.getToken(),
         workspaceSlug: wsSlug,
         clientVersion: "0.1.0",
-        logger: console,
+        logger,
       });
       ws.connect();
       setConnection({ userId, wsSlug, client: ws });
@@ -134,7 +133,7 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
         // skipped — connect()/resume() above already handle the
         // initial state.
         if (previous === false && isConnected) {
-          console.info("[realtime] netinfo: back online → forceReconnect");
+          logger.info("[realtime] netinfo: back online → forceReconnect");
           ws?.forceReconnect();
         }
       });

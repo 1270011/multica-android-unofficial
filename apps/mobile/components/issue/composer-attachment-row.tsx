@@ -26,10 +26,15 @@
  * vertical footprint minimal.
  */
 import { useMemo } from "react";
-import { ActivityIndicator, Linking, Pressable, ScrollView, View } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
-import { resolveAttachmentUrl } from "@/lib/attachment-url";
+import { ActivityIndicator, Pressable, ScrollView, View } from "react-native";
+import { Ionicons } from "@/components/ui/ionicons";
+import { openAttachment } from "@/lib/open-attachment";
 import { useLightbox } from "@/lib/markdown/lightbox-provider";
+import {
+  CHIP_HEIGHT,
+  CHIP_ROW_PAD_Y,
+  chipRemoveTarget,
+} from "@/lib/composer-chip-target";
 import { useColorScheme } from "@/lib/use-color-scheme";
 import { THEME } from "@/lib/theme";
 import { Text } from "@/components/ui/text";
@@ -99,7 +104,16 @@ export function ComposerAttachmentRow({
     <ScrollView
       horizontal
       showsHorizontalScrollIndicator={false}
-      contentContainerStyle={{ gap: 6, paddingHorizontal: 2, paddingVertical: 2 }}
+      // The row is as tall as a 48 dp target, so the ✕ boxes below fit
+      // without being clipped by the ScrollView (F4). The extra
+      // right padding holds the last chip's box.
+      contentContainerStyle={{
+        gap: 6,
+        paddingLeft: 2,
+        paddingRight: 8,
+        paddingVertical: CHIP_ROW_PAD_Y,
+        alignItems: "center",
+      }}
       keyboardShouldPersistTaps="handled"
     >
       {mentions.map((m) => (
@@ -148,18 +162,23 @@ function MentionChipView({
   const label = mention.type === "issue" ? mention.name : `@${mention.name}`;
 
   return (
-    <View className="flex-row items-center gap-1 h-7 px-2 rounded-full bg-primary/10">
+    <View
+      className="flex-row items-center gap-1 px-2 rounded-full bg-primary/10"
+      style={{ height: CHIP_HEIGHT }}
+    >
       <Ionicons name={iconName} size={12} color={theme.primary} />
       <Text className="text-xs font-medium text-foreground">{label}</Text>
+      <View className="h-4 w-4 items-center justify-center">
+        <Ionicons name="close" size={12} color={theme.mutedForeground} />
+      </View>
+      {/* 48 dp ✕ target laid over the glyph, last child so it is topmost
+          (F4, same as the reply chip). */}
       <Pressable
         onPress={() => onRemove(mention.type, mention.id)}
-        hitSlop={8}
+        style={chipRemoveTarget()}
         accessibilityRole="button"
         accessibilityLabel={t("a11y.remove_mention", { name: mention.name })}
-        className="h-4 w-4 items-center justify-center"
-      >
-        <Ionicons name="close" size={12} color={theme.mutedForeground} />
-      </Pressable>
+      />
     </View>
   );
 }
@@ -194,16 +213,9 @@ function AttachmentChipView({ item, onRemove, onRetry }: AttachmentChipProps) {
       // no signed-URL round-trip, works the same pre/post upload.
       open(item.localUri);
     } else {
-      // Non-image file chip: open the canonical download URL in Safari.
-      // `downloadUrl` comes from `api.uploadFile(...).download_url`, which
-      // on non-CloudFront deployments is a server-relative path like
-      // `/api/attachments/{id}/download` (MUL-2976). RN's `Linking.openURL`
-      // requires an absolute http(s) URL — `Cannot open URL` otherwise — so
-      // resolve against `EXPO_PUBLIC_API_URL` first. Already-absolute
-      // CloudFront/presigned URLs pass through unchanged. `null` (no
-      // downloadUrl yet) falls through to a no-op.
-      const target = resolveAttachmentUrl(item.downloadUrl);
-      if (target) void Linking.openURL(target);
+      // Non-image file chip: open a freshly signed URL for the uploaded
+      // attachment (see lib/open-attachment); `downloadUrl` is the fallback.
+      void openAttachment(item.id, item.downloadUrl);
     }
   };
 
@@ -222,7 +234,8 @@ function AttachmentChipView({ item, onRemove, onRetry }: AttachmentChipProps) {
           ? t("a11y.retry_upload", { name: item.filename })
           : t("a11y.open_file", { name: item.filename })
       }
-      className="flex-row items-center gap-1 h-7 px-2 rounded-full bg-secondary active:opacity-80"
+      className="flex-row items-center gap-1 px-2 rounded-full bg-secondary active:opacity-80"
+      style={{ height: CHIP_HEIGHT }}
     >
       {item.status === "uploading" ? (
         <ActivityIndicator size="small" color={theme.mutedForeground} />
@@ -243,15 +256,15 @@ function AttachmentChipView({ item, onRemove, onRetry }: AttachmentChipProps) {
       >
         {item.filename}
       </Text>
+      <View className="h-4 w-4 items-center justify-center">
+        <Ionicons name="close" size={12} color={theme.mutedForeground} />
+      </View>
       <Pressable
         onPress={() => onRemove(item.localId)}
-        hitSlop={8}
+        style={chipRemoveTarget()}
         accessibilityRole="button"
         accessibilityLabel={t("a11y.remove_file", { name: item.filename })}
-        className="h-4 w-4 items-center justify-center"
-      >
-        <Ionicons name="close" size={12} color={theme.mutedForeground} />
-      </Pressable>
+      />
     </Pressable>
   );
 }

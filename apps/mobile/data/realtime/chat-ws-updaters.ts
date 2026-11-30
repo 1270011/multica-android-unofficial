@@ -40,26 +40,75 @@ import { chatKeys } from "@/data/queries/chat";
 
 // Sessions list (ChatSession[] keyed by wsId)
 
-export function patchSessionListAfterRename(
+/**
+ * `chat:session_updated` (rename, pin, archive). The server sends `pinned`
+ * only from the pin path and `status` only from the archive path
+ * (protocol.ChatSessionUpdatedPayload). Title and pin are patched in both
+ * lists; a status change moves the row between the active and archived
+ * lists, so both are refetched.
+ */
+export function applySessionUpdated(
   qc: QueryClient,
   wsId: string | null,
   payload: {
     chat_session_id: string;
     title?: string;
+    pinned?: boolean;
+    status?: string;
     updated_at?: string;
   },
 ) {
-  qc.setQueryData<ChatSession[]>(chatKeys.sessions(wsId), (old) =>
+  const patch = (old: ChatSession[] | undefined) =>
     old?.map((s) =>
       s.id === payload.chat_session_id
         ? {
             ...s,
             title: payload.title ?? s.title,
             updated_at: payload.updated_at ?? s.updated_at,
+            ...(payload.pinned !== undefined ? { pinned: payload.pinned } : {}),
           }
         : s,
-    ),
+    );
+  qc.setQueryData<ChatSession[]>(chatKeys.sessions(wsId), (old) => {
+    const next = patch(old);
+    return next && payload.pinned !== undefined ? sortChatSessions(next) : next;
+  });
+  qc.setQueryData<ChatSession[]>(chatKeys.archivedSessions(wsId), patch);
+  qc.setQueryData<ChatSession | null>(
+    chatKeys.session(wsId, payload.chat_session_id),
+    (old) => (old ? patch([old])?.[0] ?? old : old),
   );
+  if (payload.status !== undefined) {
+    qc.invalidateQueries({ queryKey: chatKeys.sessions(wsId) });
+    qc.invalidateQueries({ queryKey: chatKeys.archivedSessions(wsId) });
+    qc.invalidateQueries({ queryKey: chatKeys.session(wsId, payload.chat_session_id) });
+  }
+}
+
+/**
+ * Same order as the server (chat.sql `ListChatSessions`) and web
+ * (`sortChatSessions` in packages/core/chat/queries.ts): pinned first, newest
+ * pin first; then by last activity, `last_message.created_at ?? updated_at`.
+ * The list payload carries no `pinned_at` today, so pinned rows keep
+ * their server order (the sort is stable) unless both carry one.
+ */
+export function sortChatSessions(sessions: ChatSession[]): ChatSession[] {
+  const activity = (s: ChatSession) =>
+    Date.parse(s.last_message?.created_at ?? s.updated_at ?? s.created_at) || 0;
+  const pinnedAt = (s: ChatSession) => {
+    const at = (s as ChatSession & { pinned_at?: string | null }).pinned_at;
+    return at ? Date.parse(at) || 0 : null;
+  };
+  return [...sessions].sort((a, b) => {
+    const pin = (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0);
+    if (pin !== 0) return pin;
+    if (a.pinned && b.pinned) {
+      const pa = pinnedAt(a);
+      const pb = pinnedAt(b);
+      return pa !== null && pb !== null ? pb - pa : 0;
+    }
+    return activity(b) - activity(a);
+  });
 }
 
 export function dropSessionFromList(
@@ -67,9 +116,11 @@ export function dropSessionFromList(
   wsId: string | null,
   payload: ChatSessionDeletedPayload,
 ) {
-  qc.setQueryData<ChatSession[]>(chatKeys.sessions(wsId), (old) =>
-    old?.filter((s) => s.id !== payload.chat_session_id),
-  );
+  const drop = (old: ChatSession[] | undefined) =>
+    old?.filter((s) => s.id !== payload.chat_session_id);
+  qc.setQueryData<ChatSession[]>(chatKeys.sessions(wsId), drop);
+  // A deleted archived session must leave the Archive view too.
+  qc.setQueryData<ChatSession[]>(chatKeys.archivedSessions(wsId), drop);
   qc.removeQueries({ queryKey: chatKeys.messages(payload.chat_session_id) });
   qc.removeQueries({
     queryKey: chatKeys.pendingTask(payload.chat_session_id),

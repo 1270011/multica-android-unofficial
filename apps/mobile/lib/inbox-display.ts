@@ -9,12 +9,14 @@
 import type { InboxItem, TimelineEntry } from "@multica/core/types";
 import { groupInboxItemsByIssue } from "@multica/core/inbox/group";
 import { i18n } from "@/lib/i18n/singleton";
+import { dateTimeFormat } from "@/lib/date-format";
+import { opensInChat } from "@/lib/issue-chat";
 
 function formatResetAt(value: string | undefined): string {
   if (!value) return "";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "";
-  return new Intl.DateTimeFormat(i18n.resolvedLanguage ?? i18n.language, {
+  return dateTimeFormat(i18n.resolvedLanguage ?? i18n.language, {
     dateStyle: "medium",
     timeStyle: "short",
   }).format(date);
@@ -145,11 +147,49 @@ export function getInboxNavigationTarget(
 }
 
 /**
- * The timeline row a deep-link `highlight` lands on. A failed run's
- * notification names its task; mobile renders no run rows, so the run shows
- * only as the failure notice it posted, and the link lands there. Null
- * while the timeline has no such row — a cached timeline may not have it
- * yet, and a run that posted nothing never will.
+ * Where tapping an inbox row goes: conversation
+ * and action types open the issue chat at the reported comment, everything
+ * else the detail as before. `mode` forces one of them (long-press menu).
+ */
+export function getInboxOpenTarget(
+  item: InboxItem,
+  workspace: string | null,
+  historyToken: string,
+  mode: "auto" | "chat" | "detail" = "auto",
+) {
+  const chat =
+    !!workspace &&
+    !!item.issue_id &&
+    (mode === "chat" || (mode === "auto" && opensInChat(item)));
+  if (!chat) return getInboxNavigationTarget(item, workspace, historyToken);
+  return {
+    pathname: "/[workspace]/issue/[id]/chat" as const,
+    params: {
+      workspace: workspace!,
+      id: item.issue_id!,
+      comment: item.details?.comment_id,
+      h: historyToken,
+    },
+  };
+}
+
+/**
+ * Deduplicate inbox items by issue_id (Linear-style: one entry per issue).
+ *
+ * Mirrors packages/core/inbox/queries.ts deduplicateInboxItems. **MUST stay
+ * aligned with that function** — see the inbox dedup incident in this file's
+ * companion `apps/mobile/CLAUDE.md` "Behavioral parity" section. Skipping
+ * this step makes the same workspace/user show different unread counts on
+ * mobile vs web.
+ *
+ * Steps:
+ *   1. Drop archived rows (these never appear in web's inbox view).
+ *   2. Group by `issue_id` (fall back to `id` for items with no issue
+ *      attached — e.g. quick_create_failed).
+ *   3. In each group, keep the newest by `created_at`.
+ *   4. Preserve the newest grouped `comment_id` anchor when the newest row
+ *      is a later status/metadata event for the same issue.
+ *   5. Sort the result newest-first.
  */
 export function resolveTimelineHighlight(
   entries: readonly TimelineEntry[],
@@ -176,4 +216,18 @@ export function deduplicateInboxItems(items: InboxItem[]): InboxItem[] {
     items.filter((i) => !i.archived),
     { keepRequestTarget: false },
   );
+}
+
+export type InboxView = "all" | "unread" | "archived";
+
+/**
+ * Apply the inbox view (segment above the list) to the deduplicated list.
+ * "archived" is served by its own query (`inboxArchivedOptions`), so for
+ * that view the caller passes the archived rows and this is a pass-through
+ * minus the dedup step's archived filter. Mirrors web's "unread only"
+ * filter in packages/views/inbox/components/inbox-filter-menu.tsx.
+ */
+export function filterInboxView(items: InboxItem[], view: InboxView): InboxItem[] {
+  if (view === "unread") return items.filter((i) => !i.read);
+  return items;
 }

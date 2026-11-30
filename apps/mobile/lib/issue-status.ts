@@ -241,6 +241,34 @@ export interface IssueStatusCatalog {
   isLoaded: boolean;
 }
 
+const CATEGORY_RANK = new Map(STATUS_CATEGORIES.map((c, i) => [c, i]));
+const BUILT_IN_RANK = new Map<string, number>(BUILT_IN_STATUS_ORDER.map((s, i) => [s, i]));
+
+/**
+ * Display order of catalog entries. Mirrors `compareIssueStatusEntries` in
+ * `packages/core/issue-statuses/queries.ts` (not importable on mobile, see
+ * the file header): category first, then the workspace's `position`, then
+ * built-ins before custom statuses, then the built-in canonical order.
+ */
+export function compareIssueStatusEntries(
+  a: IssueStatusEntry,
+  b: IssueStatusEntry,
+): number {
+  const rank =
+    (CATEGORY_RANK.get(normalizeIssueStatusCategory(a.category) ?? "unstarted") ?? STATUS_CATEGORIES.length) -
+    (CATEGORY_RANK.get(normalizeIssueStatusCategory(b.category) ?? "unstarted") ?? STATUS_CATEGORIES.length);
+  if (rank !== 0) return rank;
+  if (a.position !== b.position) return a.position - b.position;
+  if (a.is_system !== b.is_system) return a.is_system ? -1 : 1;
+  if (a.is_system && b.is_system) {
+    const builtInRank =
+      (BUILT_IN_RANK.get(a.key) ?? BUILT_IN_STATUS_ORDER.length) -
+      (BUILT_IN_RANK.get(b.key) ?? BUILT_IN_STATUS_ORDER.length);
+    if (builtInRank !== 0) return builtInRank;
+  }
+  return a.key.localeCompare(b.key);
+}
+
 /**
  * Builds the resolved catalog from a raw entry list. Pure, so a non-React
  * caller can use a list it already holds.
@@ -248,7 +276,8 @@ export interface IssueStatusCatalog {
 export function buildIssueStatusCatalog(
   entries: IssueStatusEntry[] | undefined,
 ): IssueStatusCatalog {
-  const list = entries ?? [];
+  // Display order as on web: the server list is not sorted.
+  const list = [...(entries ?? [])].sort(compareIssueStatusEntries);
   const byKey = new Map(list.map((entry) => [entry.key, entry]));
 
   return {

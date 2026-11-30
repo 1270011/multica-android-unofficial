@@ -24,6 +24,9 @@ vi.mock("react-native", () => ({
 vi.mock("expo-image", () => ({ Image: "ExpoImage" }));
 vi.mock("react-native-image-viewing", () => ({ default: "ImageView" }));
 vi.mock("@/components/ui/text", () => ({ Text: "Text" }));
+// attachment-url → server-config-store reads SecureStore at import time; the
+// node environment has no ExpoGlobal. Empty mock keeps the real store logic.
+vi.mock("expo-secure-store", () => ({}));
 
 import { preprocessMobileMarkdown } from "./preprocess";
 import { splitMarkdown } from "./split-markdown";

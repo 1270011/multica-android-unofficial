@@ -10,7 +10,7 @@
 import { useMemo, useState } from "react";
 import { ActivityIndicator, Pressable, View } from "react-native";
 import { FlashList } from "@shopify/flash-list";
-import { Ionicons } from "@expo/vector-icons";
+import { Ionicons } from "@/components/ui/ionicons";
 import { useQuery } from "@tanstack/react-query";
 import type {
   Agent,

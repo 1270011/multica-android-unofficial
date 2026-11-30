@@ -26,7 +26,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useQueries } from "@tanstack/react-query";
 import { router } from "expo-router";
-import { Ionicons } from "@expo/vector-icons";
+import { Ionicons } from "@/components/ui/ionicons";
 import type {
   Issue,
   IssueStatusCategory,
@@ -50,6 +50,7 @@ import { issueColumnCategory } from "@/lib/issue-status";
 import { useIssueStatuses } from "@/lib/use-issue-statuses";
 import { projectStatusLabel } from "@/lib/project-status";
 import { buildSearchRows, type RowItem } from "@/lib/search-rows";
+import { IssueIdentifier } from "@/components/issue/issue-identifier";
 
 const DEBOUNCE_MS = 300;
 const ISSUE_LIMIT = 20;
@@ -181,9 +182,7 @@ function SearchIssueRow({ item, query, slug }: SearchIssueRowProps) {
           size={14}
         />
         <PriorityIcon priority={item.priority} size={14} />
-        <Text className="text-xs text-muted-foreground shrink-0 w-16">
-          {item.identifier}
-        </Text>
+        <IssueIdentifier identifier={item.identifier} />
         <View className="flex-1">
           <HighlightText
             text={item.title}
@@ -286,9 +285,7 @@ function RecentRow({ item, slug }: RecentRowProps) {
           icon={iconOf(item.status)} color={colorOf(item.status)}
           size={14}
         />
-        <Text className="text-xs text-muted-foreground shrink-0 w-16">
-          {item.identifier}
-        </Text>
+        <IssueIdentifier identifier={item.identifier} />
         <Text className="flex-1 text-sm text-foreground" numberOfLines={1}>
           {item.title}
         </Text>
@@ -449,7 +446,12 @@ export default function SearchModal() {
           <Ionicons name="search" size={20} color="#71717a" />
           <TextInput
             value={query}
-            onChangeText={handleChange}
+            // Multiline so a long placeholder wraps instead of being cut at
+            // 200 % font; Enter still submits and
+            // line breaks never reach the query.
+            onChangeText={(text) => handleChange(text.replace(/\n/g, " "))}
+            multiline
+            submitBehavior="blurAndSubmit"
             placeholder={t("list.search_placeholder")}
             placeholderTextColor="#a1a1aa"
             autoFocus
@@ -457,7 +459,10 @@ export default function SearchModal() {
             autoCapitalize="none"
             returnKeyType="search"
             clearButtonMode="while-editing"
-            className="flex-1 text-base text-foreground"
+            // Inline fontSize, no Tailwind text-* (its lineHeight clips the
+            // placeholder at 200 % font; see components/ui/text-field).
+            style={{ fontSize: 16, includeFontPadding: false, textAlignVertical: "center" }}
+            className="flex-1 min-h-10 text-foreground"
           />
         </View>
 

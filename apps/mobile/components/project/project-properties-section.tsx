@@ -10,7 +10,7 @@
  * useActorLookup so it shares the same lookup with my-issues + issue detail.
  */
 import { Pressable, View } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
+import { Ionicons } from "@/components/ui/ionicons";
 import type { Project } from "@multica/core/types";
 import { Text } from "@/components/ui/text";
 import { ActorAvatar } from "@/components/ui/actor-avatar";
@@ -116,7 +116,8 @@ function Row({
       onPress={onPress}
       className="flex-row items-center gap-3 px-4 py-3 active:bg-secondary"
     >
-      <Text className="text-sm text-muted-foreground w-20">{label}</Text>
+      {/* min width instead of a fixed one: "Priority" broke mid-word at 200 %. */}
+      <Text className="text-sm text-muted-foreground min-w-20 shrink-0">{label}</Text>
       <View className="flex-row items-center gap-2 flex-1">
         {left}
         {right}

@@ -10,9 +10,10 @@
  * already ships.
  */
 import { type ComponentProps } from "react";
-import { Ionicons } from "@expo/vector-icons";
-import { useTheme } from "expo-router";
+import { Ionicons } from "@/components/ui/ionicons";
+import { useTheme } from "@react-navigation/native";
 import { Button, type ButtonProps } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 
 interface Props extends Omit<ButtonProps, "children" | "size"> {
   name: ComponentProps<typeof Ionicons>["name"];
@@ -26,11 +27,20 @@ export function IconButton({
   name,
   iconSize = 20,
   color,
+  className,
   ...buttonProps
 }: Props) {
   const { colors } = useTheme();
   return (
-    <Button variant="ghost" size="icon" {...buttonProps}>
+    // 44 dp box + 4 dp hit slop = the 48 dp Android touch-target minimum
+    // (Material / WCAG 2.5.5) without visibly bulking up the toolbar.
+    <Button
+      variant="ghost"
+      size="icon"
+      hitSlop={4}
+      className={cn("h-11 w-11", className)}
+      {...buttonProps}
+    >
       <Ionicons name={name} size={iconSize} color={color ?? colors.text} />
     </Button>
   );

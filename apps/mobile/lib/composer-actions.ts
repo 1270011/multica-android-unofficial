@@ -1,50 +1,43 @@
+/**
+ * Trailing actions of the message composer.
+ *
+ * Web parity (packages/views/chat/components/chat-input.tsx): while an agent
+ * run is in progress the user may keep writing; a message sent then joins
+ * the run's queue — but only when the server says it supports follow-up
+ * queues (`pendingTask.supports_queue === true`, `allowSubmitWhileRunning`).
+ * Older servers stay stop-only.
+ *
+ * Phone layout: Send and Stop sit side by side instead of the
+ * web's single swapping slot, so Stop stays one tap away while typing.
+ */
 export interface ComposerActionInput {
-  /** A run is active for this conversation. */
-  isSending: boolean;
-  /** The owner accepts sends during a run (chat on a queue-capable server). */
-  allowSubmitWhileSending: boolean;
-  /** The owner provided a Stop control. */
-  hasStop: boolean;
-  /** The owner provided a queue-for-later action. */
-  hasQueueAction: boolean;
+  isRunning: boolean;
+  allowSubmitWhileRunning: boolean;
+  /** A Stop control is offered for this run (chat: not for a queued head). */
+  stopAvailable: boolean;
   hasContent: boolean;
-  hasInFlightUpload: boolean;
+  uploading: boolean;
   submitting: boolean;
   disabled: boolean;
 }
 
 export interface ComposerActions {
-  canSend: boolean;
   showStop: boolean;
-  showQueue: boolean;
+  showSend: boolean;
+  canSend: boolean;
+  /** Sending now puts the message into the run's queue. */
+  queues: boolean;
 }
 
-/**
- * Which trailing actions the composer offers. One slot holds Send or Stop:
- * during a run that accepts sends, content claims the slot for Send and an
- * empty composer (or an upload) keeps Stop reachable, matching web chat.
- * While a send is in flight the slot stays on a disabled Send: the composer
- * clears optimistically, and swapping straight to Stop would put a
- * run-ending button under the finger that just tapped Send.
- */
-export function composerActions(input: ComposerActionInput): ComposerActions {
-  const submitWhileSending = input.isSending && input.allowSubmitWhileSending;
-  const canSend =
-    !input.disabled &&
-    (!input.isSending || input.allowSubmitWhileSending) &&
-    !input.submitting &&
-    !input.hasInFlightUpload &&
-    input.hasContent;
-  const showStop =
-    input.isSending &&
-    input.hasStop &&
-    (!submitWhileSending ||
-      input.hasInFlightUpload ||
-      (!input.hasContent && !input.submitting));
-  const showQueue =
-    submitWhileSending &&
-    input.hasQueueAction &&
-    input.hasContent &&
-    !input.hasInFlightUpload;
-  return { canSend, showStop, showQueue };
+export function composerActions(i: ComposerActionInput): ComposerActions {
+  const ready = !i.disabled && !i.submitting && !i.uploading && i.hasContent;
+  if (!i.isRunning) {
+    return { showStop: false, showSend: true, canSend: ready, queues: false };
+  }
+  if (!i.allowSubmitWhileRunning) {
+    // Stop-only (older server): the send slot shows Stop when there is one,
+    // else a disabled Send as before.
+    return { showStop: i.stopAvailable, showSend: !i.stopAvailable, canSend: false, queues: false };
+  }
+  return { showStop: i.stopAvailable, showSend: true, canSend: ready, queues: true };
 }

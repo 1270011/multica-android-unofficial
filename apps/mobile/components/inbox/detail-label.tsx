@@ -100,7 +100,7 @@ export function InboxDetailLabel({
   if (item.type === "status_changed" && details.to) {
     const status = details.to;
     return (
-      <View className={cn("flex-row items-center gap-1", className)}>
+      <View className={cn("flex-row flex-wrap items-center gap-x-1", className)}>
         <Text className="text-xs text-muted-foreground">
           {t("type.set_status")}
         </Text>
@@ -110,7 +110,7 @@ export function InboxDetailLabel({
           icon={iconOf(status)} color={colorOf(status)}
           size={12}
         />
-        <Text className="text-xs text-muted-foreground" numberOfLines={1}>
+        <Text className="shrink text-xs text-muted-foreground" numberOfLines={1}>
           {labelOf(status)}
         </Text>
       </View>
@@ -120,12 +120,12 @@ export function InboxDetailLabel({
   if (item.type === "priority_changed" && details.to) {
     const priority = details.to as IssuePriority;
     return (
-      <View className={cn("flex-row items-center gap-1", className)}>
+      <View className={cn("flex-row flex-wrap items-center gap-x-1", className)}>
         <Text className="text-xs text-muted-foreground">
           {t("type.set_priority")}
         </Text>
         <PriorityIcon priority={priority} size={12} />
-        <Text className="text-xs text-muted-foreground" numberOfLines={1}>
+        <Text className="shrink text-xs text-muted-foreground" numberOfLines={1}>
           {t(PRIORITY_LABEL[priority])}
         </Text>
       </View>
@@ -176,6 +176,12 @@ export function InboxDetailLabel({
         return t("type.run_limit_blocked");
       case "app_tool_calls_quota_exceeded":
         return t("type.app_tool_calls_limit_blocked");
+      case "children_done":
+        // Mirrors web: name the stage when the server sent one.
+        return details.stage
+          ? t("type.children_done_stage", { stage: details.stage })
+          : t(TYPE_KEY[item.type]);
+
       default:
         return t(TYPE_KEY[item.type]) ?? item.type;
     }

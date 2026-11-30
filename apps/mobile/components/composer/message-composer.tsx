@@ -33,9 +33,6 @@
  *     `onClearReplyTarget` from its store; chat doesn't.
  *   - Stop visual / animation — chat passes a `renderStop()` slot when
  *     `isSending` is true.
- *   - What a send during a run means — chat opts in with
- *     `allowSubmitWhileSending` and adds a `queueAction`; the composer only
- *     reports which action submitted.
  *
  * Cleanup: mention draft store cleared on unmount so navigating away
  * from comment-A's draft doesn't leak `@张三` into comment-B's composer.
@@ -47,19 +44,26 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { Alert, Keyboard, Pressable, TextInput, View } from "react-native";
+import {
+  Alert,
+  Keyboard,
+  Pressable,
+  TextInput,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import { KeyboardStickyView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Ionicons } from "@expo/vector-icons";
+import { Ionicons } from "@/components/ui/ionicons";
 import { router, type Href } from "expo-router";
-import * as Haptics from "expo-haptics";
+import * as Haptics from "@/lib/haptics";
 import * as ImagePicker from "expo-image-picker";
 import * as DocumentPicker from "expo-document-picker";
 import { api, MAX_FILE_SIZE } from "@/data/api";
 import { useMentionDraftStore } from "@/data/stores/mention-draft-store";
 import { useColorScheme } from "@/lib/use-color-scheme";
-import { composerActions } from "@/lib/composer-actions";
 import { stripMarkdown } from "@/lib/strip-markdown";
+import { touchTargetOverlay } from "@/lib/touch-target";
 import { THEME } from "@/lib/theme";
 import { continuousCorners } from "@/lib/radius";
 import { Text } from "@/components/ui/text";
@@ -70,7 +74,8 @@ import {
   type MentionChip,
 } from "@/components/issue/composer-attachment-row";
 import { useT } from "@/lib/i18n";
-import { isStorageLimitReached } from "@/lib/upload-error";
+import { composerActions } from "@/lib/composer-actions";
+import { composeMessageContent } from "@/lib/compose-message-content";
 
 export interface MessageComposerReplyTarget {
   actorName: string;
@@ -86,8 +91,6 @@ interface Props {
     content: string;
     attachmentIds: string[];
     mentions: MentionChip[];
-    /** True when submitted through `queueAction` instead of Send. */
-    queue: boolean;
   }) => Promise<void>;
 
   /** Push target for the `@` button. The picker route reads /
@@ -109,10 +112,31 @@ interface Props {
    *  own internal text state (comment). */
   value?: string;
   onChangeText?: (next: string) => void;
+  /** Optional controlled attachments, same idea as `value`: the parent keeps
+   *  them across remounts (comment drafts). `updateAttachments` gets a
+   *  functional update, so an upload finishing after a remount still lands
+   *  on the current list. */
+  attachments?: ComposerAttachmentItem[];
+  updateAttachments?: (
+    update: (prev: ComposerAttachmentItem[]) => ComposerAttachmentItem[],
+  ) => void;
 
   /** Optional reply chip (comment only). */
   replyTarget?: MessageComposerReplyTarget | null;
   onClearReplyTarget?: () => void;
+
+  /** Optional "Editing comment" chip. The parent
+   *  pre-fills `value` with the comment's markdown and routes the submit to
+   *  the edit mutation while this is set. */
+  editTarget?: { preview: string } | null;
+  onCancelEdit?: () => void;
+
+  /** Optional row above the input while composing, e.g. the comment
+   *  trigger chips "Starts: X". Hidden when collapsed. */
+  accessory?: ReactNode;
+  /** Optional row shown collapsed and expanded, below the reply chip, e.g.
+   *  the "Reply to <agent>" suggestion. */
+  suggestion?: ReactNode;
 
   /** Composer enters "auto-expanded + focused" mode when this changes to
    *  a truthy stable key. Comment uses it to react to long-press → reply
@@ -124,13 +148,10 @@ interface Props {
    *  this to show a Stop affordance while the agent is running. */
   isSending?: boolean;
   renderStop?: () => ReactNode;
-  /** While `isSending`, still accept typed content. Send takes the action
-   *  slot whenever there is content to send; Stop stays reachable for an
-   *  empty composer or an upload in flight (same slot rule as web chat). */
-  allowSubmitWhileSending?: boolean;
-  /** Secondary submit shown beside Send while `isSending` with content.
-   *  Chat uses it for "queue for the next turn". */
-  queueAction?: { accessibilityLabel: string };
+  /** While `isSending`, still allow sending: the message joins the run's
+   *  queue (server `supports_queue`). Send and Stop then sit side by side
+   **/
+  allowSubmitWhileRunning?: boolean;
 
   /** Hard-disable. Used when chat has no usable agent. The pill shows
    *  `disabledReason` instead of `pillLabel`, and the pill is
@@ -151,25 +172,6 @@ function makeLocalId(): string {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-/** Serialises mention chips into the markdown link form the backend
- *  regex parser recognises. The string lands at the START of the
- *  outgoing content; mobile can't position mentions inline because the
- *  TextInput is plain. Acceptable semantic difference vs web/desktop's
- *  rich editor (web supports anywhere-in-text). */
-function serializeMentions(chips: MentionChip[]): string {
-  return chips
-    .map((m) => {
-      const label =
-        m.type === "issue"
-          ? m.name
-          : m.type === "all"
-            ? "@all"
-            : `@${m.name}`;
-      return `[${label}](mention://${m.type}/${m.id})`;
-    })
-    .join(" ");
-}
-
 export function MessageComposer({
   onSubmit,
   mentionPickerPath,
@@ -179,13 +181,18 @@ export function MessageComposer({
   pillIcon = "chatbubble-ellipses-outline",
   value: controlledValue,
   onChangeText: controlledOnChange,
+  attachments: controlledAttachments,
+  updateAttachments: controlledUpdateAttachments,
   replyTarget = null,
   onClearReplyTarget,
+  editTarget = null,
+  onCancelEdit,
+  accessory,
+  suggestion,
   expandTrigger,
   isSending = false,
   renderStop,
-  allowSubmitWhileSending = false,
-  queueAction,
+  allowSubmitWhileRunning = false,
   disabled = false,
   disabledReason,
   manageKeyboard = true,
@@ -196,10 +203,22 @@ export function MessageComposer({
   const resolvedPlaceholder = placeholder ?? t("composer.default_placeholder");
   const resolvedPillLabel = pillLabel ?? t("composer.default_placeholder");
   const insets = useSafeAreaInsets();
+  const { fontScale } = useWindowDimensions();
   const inputRef = useRef<TextInput>(null);
   const [expanded, setExpanded] = useState(false);
   const [internalText, setInternalText] = useState("");
-  const [attachments, setAttachments] = useState<ComposerAttachmentItem[]>([]);
+  const [internalAttachments, setInternalAttachments] = useState<ComposerAttachmentItem[]>([]);
+  const attachmentsControlled =
+    controlledAttachments !== undefined && controlledUpdateAttachments !== undefined;
+  const attachments = attachmentsControlled ? controlledAttachments : internalAttachments;
+  const setAttachments = useCallback(
+    (next: ComposerAttachmentItem[] | ((prev: ComposerAttachmentItem[]) => ComposerAttachmentItem[])) => {
+      const update = typeof next === "function" ? next : () => next;
+      if (attachmentsControlled) controlledUpdateAttachments(update);
+      else setInternalAttachments(update);
+    },
+    [attachmentsControlled, controlledUpdateAttachments],
+  );
   const [submitting, setSubmitting] = useState(false);
 
   // Hybrid controlled / uncontrolled pattern (React-canonical). Chat
@@ -233,56 +252,54 @@ export function MessageComposer({
 
   // Auto-expand + focus when an `expandTrigger` changes. Comment uses
   // this to react to the long-press → reply flow setting a reply target.
-  const [triggerSeen, setTriggerSeen] = useState<string | null>(null);
+  // A trigger already present at mount (a reply target kept in the draft)
+  // doesn't pop the keyboard on return; the chip shows it.
+  const triggerSeen = useRef<string | null>(expandTrigger ?? null);
   if (
     expandTrigger &&
-    triggerSeen !== expandTrigger &&
+    triggerSeen.current !== expandTrigger &&
     !disabled
   ) {
-    setTriggerSeen(expandTrigger);
+    triggerSeen.current = expandTrigger;
     setExpanded(true);
+    requestAnimationFrame(() => inputRef.current?.focus());
   }
-  useEffect(() => {
-    if (!expanded || !triggerSeen || disabled) return;
-    const frame = requestAnimationFrame(() => inputRef.current?.focus());
-    return () => cancelAnimationFrame(frame);
-  }, [expanded, triggerSeen, disabled]);
 
-  const { canSend, showStop, showQueue } = composerActions({
-    isSending,
-    allowSubmitWhileSending,
-    hasStop: !!renderStop,
-    hasQueueAction: !!queueAction,
+  // A draft that arrives from outside — a chat example chip, a restored
+  // per-session draft, a comment picked for editing — shows up at once
+  // instead of hiding behind the collapsed pill.
+  useEffect(() => {
+    if (isControlled && controlledValue.trim().length > 0) setExpanded(true);
+  }, [isControlled, controlledValue]);
+
+  const hasInFlightUpload = attachments.some((a) => a.status === "uploading");
+  const actions = composerActions({
+    isRunning: isSending,
+    allowSubmitWhileRunning,
+    stopAvailable: !!renderStop,
     hasContent: text.trim().length > 0 || mentions.length > 0,
-    hasInFlightUpload: attachments.some((a) => a.status === "uploading"),
+    uploading: hasInFlightUpload,
     submitting,
     disabled,
   });
+  const canSend = actions.canSend;
 
   const expand = useCallback(() => {
     if (disabled) return;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     setExpanded(true);
-    // Tapping the pill = "I want to write a new message". Drop any
-    // lingering reply target so a stale chip from a prior long-press →
-    // dismiss-without-send cycle doesn't bleed into the fresh draft.
-    onClearReplyTarget?.();
+    // The reply target stays: it's visible on the chip and only ✕ or a
+    // send removes it (W1-2).
     requestAnimationFrame(() => inputRef.current?.focus());
-  }, [disabled, onClearReplyTarget]);
+  }, [disabled]);
 
-  const handleSubmit = useCallback(async (queue: boolean) => {
+  const handleSubmit = useCallback(async () => {
     if (!canSend) return;
     const textSnap = text;
     const mentionsSnap = mentions;
     const attachmentsSnap = attachments;
 
-    const mentionMd = serializeMentions(mentionsSnap);
-    const trimmed = textSnap.trim();
-    const content = mentionMd
-      ? trimmed
-        ? `${mentionMd} ${trimmed}`
-        : mentionMd
-      : trimmed;
+    const content = composeMessageContent(textSnap, mentionsSnap);
 
     const activeIds = attachmentsSnap
       .filter((a) => a.status === "completed")
@@ -302,7 +319,6 @@ export function MessageComposer({
         content,
         attachmentIds: activeIds,
         mentions: mentionsSnap,
-        queue,
       });
       // Success → fully exit composing mode. Explicit triple-step
       // because a missing blur leaves the keyboard up; missing
@@ -328,6 +344,7 @@ export function MessageComposer({
     setText,
     clearMentions,
     onSubmit,
+    setAttachments,
   ]);
 
   /** Streams a picked asset to /api/upload-file, updating the matching
@@ -354,11 +371,8 @@ export function MessageComposer({
           ),
         );
       } catch (err) {
-        const message = isStorageLimitReached(err)
-          ? t("editor:upload.storage_full_title")
-          : err instanceof Error
-            ? err.message
-            : t("common:states.error");
+        const message =
+          err instanceof Error ? err.message : t("common:states.error");
         setAttachments((prev) =>
           prev.map((it) =>
             it.localId === localId
@@ -405,7 +419,7 @@ export function MessageComposer({
       name: filename,
       type: mimeType,
     });
-  }, [startUpload, t]);
+  }, [startUpload, t, setAttachments]);
 
   const onFilePress = useCallback(async () => {
     const picker = await DocumentPicker.getDocumentAsync({
@@ -440,7 +454,7 @@ export function MessageComposer({
       name: picked.name,
       type: mimeType,
     });
-  }, [startUpload, t]);
+  }, [startUpload, t, setAttachments]);
 
   const onRemoveAttachment = useCallback((localId: string) => {
     setAttachments((prev) => prev.filter((it) => it.localId !== localId));
@@ -466,33 +480,126 @@ export function MessageComposer({
     [attachments, startUpload, setAttachments],
   );
 
+  // The @-sheet's own search field takes focus from the input (Android
+  // shows it in the sheet body). That blur must not collapse the
+  // composer: the user is in the middle of adding mentions to it.
+  const blurForMentionPicker = useRef(false);
+  // Set while this composer's @-sheet is open, so only the composer that
+  // opened it takes the focus back (the chat tab stays mounted under the
+  // agent chat route).
+  const pickerOpen = useRef(false);
   const onAtPress = useCallback(() => {
     Haptics.selectionAsync().catch(() => {});
+    // Only a focused input blurs; otherwise the flag would eat a later,
+    // real blur.
+    blurForMentionPicker.current = inputRef.current?.isFocused() ?? false;
+    pickerOpen.current = true;
     router.push(mentionPickerPath);
   }, [mentionPickerPath]);
+
+  // Back from the sheet the input gets the focus again. The sheet's search
+  // field had it, and the keyboard stayed up without a focused field, so
+  // typed text went nowhere (F1). Retried once: while the sheet
+  // is still sliding out its field can keep the focus for a moment.
+  const pickerCloses = useMentionDraftStore((s) => s.pickerCloses);
+  useEffect(() => {
+    if (!pickerOpen.current) return;
+    pickerOpen.current = false;
+    blurForMentionPicker.current = false;
+    const focusInput = () => {
+      if (!inputRef.current?.isFocused()) inputRef.current?.focus();
+    };
+    const first = setTimeout(focusInput, 50);
+    const retry = setTimeout(focusInput, 350);
+    return () => {
+      clearTimeout(first);
+      clearTimeout(retry);
+    };
+  }, [pickerCloses]);
 
   /** Auto-collapse to pill when input loses focus AND nothing's worth
    *  keeping the composer expanded for. Deferred one tick so a toolbar
    *  IconButton tap (which briefly resigns first responder) doesn't
    *  trigger a collapse before its onPress runs. */
   const onBlur = useCallback(() => {
+    if (blurForMentionPicker.current) {
+      blurForMentionPicker.current = false;
+      return;
+    }
     setTimeout(() => {
       const empty =
         text.trim().length === 0 &&
         attachments.length === 0 &&
         mentions.length === 0;
       if (empty && !inputRef.current?.isFocused()) {
+        // Collapse to the pill; a reply target stays on its chip above it.
         setExpanded(false);
-        onClearReplyTarget?.();
+        onCancelEdit?.();
       }
     }, 80);
-  }, [text, attachments.length, mentions.length, onClearReplyTarget]);
+  }, [text, attachments.length, mentions.length, onCancelEdit]);
+
+  // "Replying to X" stays visible in both states, collapsed too, so a
+  // kept reply target is never hidden behind the pill.
+  // The chip row is one text-xs line (16 dp line height, grows with the
+  // font scale); the ✕ glyph is centred in it.
+  const replyRowShift = (Math.max(16, 16 * fontScale) - 16) / 2;
+  const replyChip =
+    replyTarget && !editTarget ? (
+      <View className="px-3 py-1.5 rounded-md bg-secondary/60 gap-0.5">
+        <View className="flex-row items-center gap-2">
+          <Ionicons
+            name="return-up-back"
+            size={14}
+            color={theme.mutedForeground}
+          />
+          <Text
+            className="flex-1 text-xs font-medium text-muted-foreground"
+            numberOfLines={1}
+          >
+            {t("composer.replying_to", { name: replyTarget.actorName })}
+          </Text>
+          <Ionicons
+            name="close-circle"
+            size={16}
+            color={theme.mutedForeground}
+          />
+        </View>
+        {replyTarget.preview ? (
+          <Text
+            className="text-xs text-muted-foreground pl-5"
+            numberOfLines={2}
+          >
+            {stripMarkdown(replyTarget.preview)}
+          </Text>
+        ) : null}
+        {/* The ✕ target: a transparent 48 dp box over the 16 dp glyph,
+            last child so the preview line can't take its touches, with
+            real bounds for TalkBack (hitSlop alone reports 16 dp). It may
+            reach 14 dp up (py-1.5 + the composer's pt-2) before the
+            composer edge clips it. */}
+        <Pressable
+          onPress={onClearReplyTarget}
+          style={touchTargetOverlay({
+            glyphSize: 16,
+            glyphTop: 6 + replyRowShift,
+            glyphRight: 12,
+            maxReachUp: 14 + replyRowShift,
+          })}
+          testID="cancel-reply"
+          accessibilityRole="button"
+          accessibilityLabel={t("composer.cancel_reply")}
+        />
+      </View>
+    ) : null;
 
   const pillContent = (
     <View
-      className="border-t border-border bg-background px-3 pt-2"
+      className="border-t border-border bg-background px-3 pt-2 gap-2"
       style={{ paddingBottom: (manageKeyboard ? insets.bottom : 0) + 8 }}
     >
+      {replyChip}
+      {suggestion}
       <Pressable
         onPress={expand}
         disabled={disabled}
@@ -518,11 +625,11 @@ export function MessageComposer({
       className="bg-background px-3 pt-2 gap-2"
       style={{ paddingBottom: (manageKeyboard ? insets.bottom : 0) + 4 }}
     >
-      {replyTarget && (
+      {editTarget && (
         <View className="px-3 py-1.5 rounded-md bg-secondary/60 gap-0.5">
           <View className="flex-row items-center gap-2">
             <Ionicons
-              name="return-up-back"
+              name="pencil-outline"
               size={14}
               color={theme.mutedForeground}
             />
@@ -530,13 +637,13 @@ export function MessageComposer({
               className="flex-1 text-xs font-medium text-muted-foreground"
               numberOfLines={1}
             >
-              {t("composer.replying_to", { name: replyTarget.actorName })}
+              {t("issues:comments.editing")}
             </Text>
             <Pressable
-              onPress={onClearReplyTarget}
+              onPress={onCancelEdit}
               hitSlop={8}
               accessibilityRole="button"
-              accessibilityLabel={t("composer.cancel_reply")}
+              accessibilityLabel={t("issues:comments.cancel_edit")}
             >
               <Ionicons
                 name="close-circle"
@@ -545,23 +652,28 @@ export function MessageComposer({
               />
             </Pressable>
           </View>
-          {replyTarget.preview ? (
+          {editTarget.preview ? (
             <Text
               className="text-xs text-muted-foreground pl-5"
               numberOfLines={2}
             >
-              {stripMarkdown(replyTarget.preview)}
+              {stripMarkdown(editTarget.preview)}
             </Text>
           ) : null}
         </View>
       )}
+
+      {replyChip}
+      {suggestion}
+
+      {accessory}
 
       <View
         className="rounded-2xl border border-border bg-secondary"
         style={continuousCorners}
       >
         {(mentions.length > 0 || attachments.length > 0) ? (
-          <View className="px-2 pt-2 pb-1">
+          <View className="px-2">
             <ComposerAttachmentRow
               mentions={mentions}
               attachments={attachments}
@@ -612,36 +724,22 @@ export function MessageComposer({
             className="h-8 w-8"
           />
           <View className="flex-1" />
-          {showQueue && queueAction ? (
-            <IconButton
-              name="time-outline"
-              iconSize={20}
-              onPress={() => void handleSubmit(true)}
-              disabled={!canSend}
-              // No trailing slop: Send's 12pt slop already reaches into the
-              // gap, and an overlap would let a Queue tap land on Send.
-              hitSlop={{ top: 12, bottom: 12, left: 8, right: 0 }}
-              className="mr-4 h-8 w-8"
-              accessibilityLabel={queueAction.accessibilityLabel}
-              accessibilityState={{ disabled: !canSend }}
-            />
-          ) : null}
-          {showStop && renderStop ? (
-            renderStop()
-          ) : (
+          {actions.showStop && renderStop ? renderStop() : null}
+          {actions.showSend ? (
             <IconButton
               name="arrow-up"
               iconSize={18}
               color={theme.primaryForeground}
               variant="default"
-              onPress={() => void handleSubmit(false)}
+              onPress={handleSubmit}
               disabled={!canSend}
               hitSlop={12}
-              className="h-8 w-8 rounded-full"
-              accessibilityLabel={t("composer.send")}
+              className={actions.showStop ? "ml-2 h-8 w-8 rounded-full" : "h-8 w-8 rounded-full"}
+              accessibilityLabel={actions.queues ? t("composer.send_queued") : t("composer.send")}
               accessibilityState={{ disabled: !canSend }}
+              testID="composer-send"
             />
-          )}
+          ) : null}
         </View>
       </View>
     </View>

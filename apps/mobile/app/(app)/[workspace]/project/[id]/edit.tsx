@@ -28,6 +28,8 @@ import { projectDetailOptions } from "@/data/queries/projects";
 import { useUpdateProject } from "@/data/mutations/projects";
 import { useWorkspaceStore } from "@/data/workspace-store";
 import { useT } from "@/lib/i18n";
+import { HEADER_MAX_FONT_SCALE, MODAL_CLOSE_TITLE_GAP_DP } from "@/lib/header-scale";
+import { READING_WIDTH_STYLE } from "@/components/ui/reading-width";
 
 export default function EditProject() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -101,8 +103,14 @@ export default function EditProject() {
 
   const headerLeft = useCallback(() => {
     return (
-      <Pressable onPress={onCancel} className="px-1 py-1">
-        <Text className="text-base text-brand">{t("common:actions.cancel")}</Text>
+      <Pressable
+        onPress={onCancel}
+        accessibilityRole="button"
+        // Gap to the Android title, like the modal ✕.
+        style={{ marginRight: MODAL_CLOSE_TITLE_GAP_DP }}
+        className="px-1 py-1"
+      >
+        <Text className="text-base text-brand" maxFontSizeMultiplier={HEADER_MAX_FONT_SCALE}>{t("common:actions.cancel")}</Text>
       </Pressable>
     );
   }, [onCancel, t]);
@@ -114,7 +122,7 @@ export default function EditProject() {
         disabled={!canSave}
         className={canSave ? "px-1 py-1" : "px-1 py-1 opacity-40"}
       >
-        <Text className="text-base text-brand font-semibold">
+        <Text className="text-base text-brand font-semibold" maxFontSizeMultiplier={HEADER_MAX_FONT_SCALE}>
           {update.isPending ? t("actions.saving") : t("common:actions.save")}
         </Text>
       </Pressable>
@@ -131,6 +139,7 @@ export default function EditProject() {
         <ScrollView
           className="flex-1"
           contentContainerClassName="px-4 pt-4 pb-6 gap-4"
+          contentContainerStyle={READING_WIDTH_STYLE}
           keyboardShouldPersistTaps="handled"
         >
           {!detail.data ? (

@@ -17,6 +17,7 @@
 import { focusManager, onlineManager, QueryClient } from "@tanstack/react-query";
 import { AppState, type AppStateStatus } from "react-native";
 import NetInfo from "@react-native-community/netinfo";
+import { isNetworkOffline } from "@/lib/network-status";
 
 export const queryClient = new QueryClient({
   defaultOptions: {
@@ -55,8 +56,13 @@ focusManager.setEventListener((handleFocus) => {
 // back to true it replays paused fetches. RealtimeProvider also listens
 // to NetInfo to force-reconnect the WS — both flows are driven by the
 // same signal so client state and server state catch up together.
+//
+// Same rule as the offline banner (lib/network-status.ts): a network that
+// is connected but known to have no internet (Android not yet VALIDATED)
+// still counts as offline, so a queued comment does not burn its first
+// attempt on a link that cannot carry it.
 onlineManager.setEventListener((setOnline) => {
   return NetInfo.addEventListener((state) => {
-    setOnline(state.isConnected === true);
+    setOnline(!isNetworkOffline(state));
   });
 });

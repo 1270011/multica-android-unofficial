@@ -14,6 +14,9 @@ web-build/
 # Native (Expo prebuild output)
 ios/
 android/
+# Local Expo modules keep their native sources.
+!modules/*/android/
+modules/*/android/build/
 
 # Override the root .gitignore "data/" rule (intended for backend runtime
 # dirs). apps/mobile/data/ is source — TanStack Query queries, mutations,
@@ -32,3 +35,6 @@ data/**/.DS_Store
 
 expo-env.d.ts
 # @end expo-cli
+
+# CI test reports (vitest junit)
+/reports/

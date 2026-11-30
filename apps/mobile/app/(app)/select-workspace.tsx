@@ -5,6 +5,10 @@ import { router } from "expo-router";
 import { Text } from "@/components/ui/text";
 import { Button } from "@/components/ui/button";
 import { CardPressable } from "@/components/ui/card";
+import {
+  InvitationList,
+  useOpenInvitationCount,
+} from "@/components/workspace/invitation-list";
 import { workspaceListOptions } from "@/data/queries/workspaces";
 import { useAuthStore } from "@/data/auth-store";
 import { useWorkspaceStore } from "@/data/workspace-store";
@@ -16,6 +20,7 @@ export default function SelectWorkspace() {
   const setCurrentWorkspace = useWorkspaceStore((s) => s.setCurrentWorkspace);
   const { t } = useT("workspace");
   const { data, isLoading, error, refetch } = useQuery(workspaceListOptions());
+  const invitationCount = useOpenInvitationCount();
 
   const onSelect = async (id: string, slug: string) => {
     await setCurrentWorkspace(id, slug);
@@ -37,6 +42,13 @@ export default function SelectWorkspace() {
             {t("title")}
           </Text>
 
+          {/* a user without workspace yet usually arrives with
+              an invitation; accepting offers to open the joined one. */}
+          <InvitationList
+            onSwitch={(ws) => void onSelect(ws.id, ws.slug)}
+            className="-mx-6"
+          />
+
           {isLoading ? (
             <View className="py-8 items-center">
               <ActivityIndicator />
@@ -54,9 +66,13 @@ export default function SelectWorkspace() {
               </Button>
             </View>
           ) : !data || data.length === 0 ? (
-            <Text className="text-sm text-muted-foreground">
-              {t("empty")}
-            </Text>
+            // With an open invitation the list above is the way in; the
+            // "ask your admin" text would contradict it.
+            invitationCount > 0 ? null : (
+              <Text className="text-sm text-muted-foreground">
+                {t("empty")}
+              </Text>
+            )
           ) : (
             <View className="gap-3">
               {data.map((ws) => (

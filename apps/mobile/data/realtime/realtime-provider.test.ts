@@ -30,6 +30,11 @@ vi.mock("@/data/auth-store", () => ({ useAuthStore: () => lifecycle.userId }));
 vi.mock("@/data/workspace-store", () => ({ useWorkspaceStore: () => lifecycle.wsSlug }));
 vi.mock("@/data/secure-storage", () => ({ getToken: async () => "token" }));
 vi.mock("@/data/api", () => ({ api: { getToken: () => "token" } }));
+vi.mock("@/data/server-config-store", () => ({
+  getServerBaseUrl: () => "https://example.test",
+  getCfAccessHeaders: () => ({}),
+}));
+vi.mock("@/lib/client-os", () => ({ CLIENT_OS: "android" }));
 
 // Run the provider's effect and its actual WSClient, without rendering RN.
 class MockWebSocket {

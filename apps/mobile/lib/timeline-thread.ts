@@ -85,3 +85,41 @@ export function buildTimelineRows(
       entry.type === "comment" ? collectDescendants(entry.id) : [],
   }));
 }
+
+/**
+ * Row index an Inbox deep-link should land on.
+ *
+ * The target is the notification's comment: either a root comment (its own
+ * row) or a reply, which lives inside its root's bundle — then the root row
+ * is the landing spot and the card highlights the reply. Returns `undefined`
+ * when there is no target or it is not in the loaded timeline (deleted
+ * comment, notification without comment); the list then opens at the issue
+ * header like a normal issue-open, never at the end of the thread.
+ */
+export function findLandingIndex(
+  rows: TimelineRow[],
+  commentId: string | undefined | null,
+): number | undefined {
+  if (!commentId) return undefined;
+  const idx = rows.findIndex(
+    (r) =>
+      r.entry.id === commentId || r.replies.some((c) => c.id === commentId),
+  );
+  return idx >= 0 ? idx : undefined;
+}
+
+/**
+ * testID of the timeline wrapper for the e2e landing check:
+ * `timeline-list-loading` until the first timeline page is there,
+ * then `timeline-list-landing` while an Inbox deep-link has a target row in
+ * the loaded timeline, `timeline-list` otherwise. Maestro flow 17 uses it to
+ * decide whether the landing row (`timeline-landing-target`) or the issue
+ * head must be on screen. Only the resource-id changes, no screen-reader text.
+ */
+export function timelineListTestID(
+  landingIndex: number | undefined,
+  loading: boolean,
+): string {
+  if (landingIndex !== undefined) return "timeline-list-landing";
+  return loading ? "timeline-list-loading" : "timeline-list";
+}

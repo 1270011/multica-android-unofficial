@@ -3,8 +3,8 @@
  * - `fontSize` is set inline; do NOT use Tailwind `text-*` here. NativeWind
  *   maps those to fontSize+lineHeight, and `lineHeight` on iOS TextInput
  *   clips descenders (RN issues #41240, #28012, #45268, #49886).
- * - Height anchored by `h-10` so vertical centering doesn't depend on
- *   font metrics.
+ * - `min-h-10` keeps the normal height and lets the field grow with the
+ *   system font size, so text and placeholder are not cut at 200 %.
  * - `includeFontPadding` / `textAlignVertical` are Android-only; iOS no-op,
  *   kept for when Android lands.
  * - Focus state is tracked manually because NativeWind's `focus:` variant
@@ -46,7 +46,7 @@ export function TextField({
         onBlur?.(e);
       }}
       className={cn(
-        "rounded-md px-3 h-10 text-foreground border",
+        "rounded-md px-3 min-h-10 text-foreground border",
         invalid
           ? "bg-destructive/10 border-destructive/60"
           : focused

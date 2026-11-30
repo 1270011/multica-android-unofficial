@@ -11,21 +11,28 @@
  *
  * Used by `[workspace]/_layout.tsx` for the new-issue, search, and
  * new-comment modals.
+ *
+ * Android puts the header title right after `headerLeft`; at 200 % font
+ * the title touched the ✕. The wrapper keeps a gap.
  */
+import { View } from "react-native";
 import { router } from "expo-router";
 import { IconButton } from "@/components/ui/icon-button";
 import { useT } from "@/lib/i18n";
+import { MODAL_CLOSE_TITLE_GAP_DP } from "@/lib/header-scale";
 
 export function ModalCloseButton() {
   const { t } = useT();
   return (
-    <IconButton
-      name="close"
-      iconSize={18}
-      variant="secondary"
-      className="size-7 rounded-full"
-      onPress={() => router.back()}
-      accessibilityLabel={t("common:actions.close")}
-    />
+    <View style={{ marginRight: MODAL_CLOSE_TITLE_GAP_DP }}>
+      <IconButton
+        name="close"
+        iconSize={18}
+        variant="secondary"
+        className="size-7 rounded-full"
+        onPress={() => router.back()}
+        accessibilityLabel={t("common:actions.close")}
+      />
+    </View>
   );
 }

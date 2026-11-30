@@ -14,9 +14,10 @@
  *   labels    →  issue/[id]/picker/label   (multi-select, stays open)
  *   project   →  issue/[id]/picker/project
  *   due_date  →  issue/[id]/picker/due-date
- *
- * `readOnly` (a guest, MUL-9420) renders the same chips without pickers and
- * drops the empty label / due-date placeholders, which only invite an edit.
+ *   start_date → issue/[id]/picker/start-date
+ *   stage     →  issue/[id]/picker/stage        (sub-issues only)
+ *   parent    →  issue/[id]/picker/parent       (chip only while unset;
+ *                the ParentIssueChip below the row opens the parent)
  */
 import { useMemo } from "react";
 import { View } from "react-native";
@@ -33,6 +34,7 @@ import { PriorityIcon } from "@/components/ui/priority-icon";
 import { ActorAvatar } from "@/components/ui/actor-avatar";
 import { ProjectIcon } from "@/components/ui/project-icon";
 import { AttributeChip } from "./attribute-chip";
+import { WakeupHeaderChip } from "./wakeup-header-chip";
 import { useActorLookup } from "@/data/use-actor-name";
 import { findProject, projectListOptions } from "@/data/queries/projects";
 import { useWorkspaceStore } from "@/data/workspace-store";
@@ -59,7 +61,10 @@ type IssuePickerField =
   | "assignee"
   | "label"
   | "project"
-  | "due-date";
+  | "due-date"
+  | "start-date"
+  | "stage"
+  | "parent";
 
 const ISSUE_PICKER_PATHNAMES = {
   status: "/[workspace]/issue/[id]/picker/status",
@@ -68,6 +73,9 @@ const ISSUE_PICKER_PATHNAMES = {
   label: "/[workspace]/issue/[id]/picker/label",
   project: "/[workspace]/issue/[id]/picker/project",
   "due-date": "/[workspace]/issue/[id]/picker/due-date",
+  "start-date": "/[workspace]/issue/[id]/picker/start-date",
+  stage: "/[workspace]/issue/[id]/picker/stage",
+  parent: "/[workspace]/issue/[id]/picker/parent",
 } as const satisfies Record<IssuePickerField, string>;
 
 // due_date is a calendar day — format timezone-safely so the day never shifts
@@ -85,10 +93,11 @@ function formatDueDate(iso: string | null): string | null {
 
 export function AttributeRow({
   issue,
-  readOnly = false,
+  onShowWakeups,
 }: {
   issue: Issue;
-  readOnly?: boolean;
+  /** Header wakeup chip tap: jump to the Wakeups section. */
+  onShowWakeups?: () => void;
 }) {
   const wsId = useWorkspaceStore((s) => s.currentWorkspaceId);
   const wsSlug = useWorkspaceStore((s) => s.currentWorkspaceSlug);
@@ -118,18 +127,15 @@ export function AttributeRow({
     ? getName(assigneeValue.type, assigneeValue.id)
     : null;
   const dueLabel = formatDueDate(issue.due_date);
+  const startLabel = formatDueDate(issue.start_date);
 
-  // Undefined for a read-only row: AttributeChip then renders a plain View.
-  const pickerFor = (field: IssuePickerField) =>
-    readOnly
-      ? undefined
-      : () => {
-          if (!wsSlug) return;
-          router.push({
-            pathname: ISSUE_PICKER_PATHNAMES[field],
-            params: { workspace: wsSlug, id: issue.id },
-          });
-        };
+  const openPicker = (field: IssuePickerField) => {
+    if (!wsSlug) return;
+    router.push({
+      pathname: ISSUE_PICKER_PATHNAMES[field],
+      params: { workspace: wsSlug, id: issue.id },
+    });
+  };
 
   return (
     <View className="flex-row flex-wrap gap-2">
@@ -145,7 +151,7 @@ export function AttributeRow({
         }
         label={labelOf(issue.status)}
         variant="filled"
-        onPress={pickerFor("status")}
+        onPress={() => openPicker("status")}
       />
 
       {/* Priority */}
@@ -153,8 +159,11 @@ export function AttributeRow({
         icon={<PriorityIcon priority={issue.priority} size={14} />}
         label={t(PRIORITY_CHIP_LABEL[issue.priority])}
         variant={issue.priority === "none" ? "dimmed" : "filled"}
-        onPress={pickerFor("priority")}
+        onPress={() => openPicker("priority")}
       />
+
+      {/* Active wakeups — renders null without any. */}
+      <WakeupHeaderChip issueId={issue.id} onPress={onShowWakeups} />
 
       {/* Assignee */}
       {assigneeValue ? (
@@ -169,7 +178,7 @@ export function AttributeRow({
           }
           label={assigneeName ?? t("picker.unknown")}
           variant="filled"
-          onPress={pickerFor("assignee")}
+          onPress={() => openPicker("assignee")}
         />
       ) : (
         <AttributeChip
@@ -178,7 +187,7 @@ export function AttributeRow({
           }
           label={t("filters.assignee")}
           variant="dimmed"
-          onPress={pickerFor("assignee")}
+          onPress={() => openPicker("assignee")}
         />
       )}
 
@@ -197,15 +206,15 @@ export function AttributeRow({
           }
           label={label.name}
           variant="filled"
-          onPress={pickerFor("label")}
+          onPress={() => openPicker("label")}
         />
       ))}
-      {labels.length === 0 && !readOnly ? (
+      {labels.length === 0 ? (
         <AttributeChip
           icon={<Text className="text-xs text-muted-foreground/70">◯</Text>}
           label={t("filters.label")}
           variant="dimmed"
-          onPress={pickerFor("label")}
+          onPress={() => openPicker("label")}
         />
       ) : null}
 
@@ -215,7 +224,7 @@ export function AttributeRow({
           icon={<ProjectIcon icon={project.icon} size="sm" />}
           label={project.title}
           variant="filled"
-          onPress={pickerFor("project")}
+          onPress={() => openPicker("project")}
         />
       ) : (
         <AttributeChip
@@ -224,19 +233,49 @@ export function AttributeRow({
           }
           label={t("filters.project")}
           variant="dimmed"
-          onPress={pickerFor("project")}
+          onPress={() => openPicker("project")}
         />
       )}
 
       {/* Due date */}
-      {dueLabel || !readOnly ? (
+      <AttributeChip
+        icon={<Text className="text-xs text-muted-foreground/80">📅</Text>}
+        label={dueLabel ?? t("common:fields.due_date")}
+        variant={dueLabel ? "filled" : "dimmed"}
+        onPress={() => openPicker("due-date")}
+      />
+
+      {/* Start date */}
+      <AttributeChip
+        icon={<Text className="text-xs text-muted-foreground/80">▶</Text>}
+        label={startLabel ?? t("fields.start_date")}
+        variant={startLabel ? "filled" : "dimmed"}
+        onPress={() => openPicker("start-date")}
+        testID="start-date-chip"
+      />
+
+      {/* Stage orders siblings, so it only exists for sub-issues (web). */}
+      {issue.parent_issue_id ? (
         <AttributeChip
-          icon={<Text className="text-xs text-muted-foreground/80">📅</Text>}
-          label={dueLabel ?? t("common:fields.due_date")}
-          variant={dueLabel ? "filled" : "dimmed"}
-          onPress={pickerFor("due-date")}
+          icon={<Text className="text-xs text-muted-foreground/80">⚑</Text>}
+          label={
+            issue.stage != null
+              ? t("sub_issues.stage", { stage: issue.stage })
+              : t("fields.stage")
+          }
+          variant={issue.stage != null ? "filled" : "dimmed"}
+          onPress={() => openPicker("stage")}
+          testID="parent-or-stage-chip"
         />
-      ) : null}
+      ) : (
+        <AttributeChip
+          icon={<Text className="text-xs text-muted-foreground/80">⤴</Text>}
+          label={t("fields.parent")}
+          variant="dimmed"
+          onPress={() => openPicker("parent")}
+          testID="parent-or-stage-chip"
+        />
+      )}
     </View>
   );
 }

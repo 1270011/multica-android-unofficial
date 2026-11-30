@@ -1,37 +1,21 @@
 // @vitest-environment node
-import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { createRequire } from "node:module";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ConfigContext } from "expo/config";
 import createConfig from "./app.config";
 
 afterEach(() => vi.unstubAllEnvs());
 
-describe("iOS scene lifecycle configuration", () => {
-  it("resolves native presenters from the foregrounded scene", () => {
-    const requireFromTest = createRequire(import.meta.url);
-    const requireFromExpo = createRequire(requireFromTest.resolve("expo/package.json"));
-    const modulesCoreRoot = dirname(
-      requireFromExpo.resolve("expo-modules-core/package.json"),
-    );
-    const utilities = readFileSync(
-      join(modulesCoreRoot, "ios", "Utilities", "Utilities.swift"),
-      "utf8",
-    );
-
-    expect(utilities).toContain("return SceneGeometry.keyWindow()");
-    expect(utilities).not.toContain(
-      "UIApplication.shared.keyWindow?.rootViewController",
-    );
-  });
+describe("app configuration", () => {
+  // Upstream additionally asserts the installed expo-modules-core ships the
+  // SDK 57 scene runtime (`SceneGeometry.keyWindow()`); this fork pins SDK 55
+  // and does not carry that assertion.
 
   it.each([
-    [undefined, "Multica (Dev)", "ai.multica.mobile.dev"],
-    ["development", "Multica (Dev)", "ai.multica.mobile.dev"],
-    ["staging", "Multica (Staging)", "ai.multica.mobile.staging"],
-    ["production", "Multica", "ai.multica.mobile"],
-  ])("enables scene support for %s without changing app identity", (env, name, bundleIdentifier) => {
+    [undefined, "Multica (Unofficial Dev)", "net.recordingbeats.multica.unofficial.dev"],
+    ["development", "Multica (Unofficial Dev)", "net.recordingbeats.multica.unofficial.dev"],
+    ["staging", "Multica (Unofficial Staging)", "net.recordingbeats.multica.unofficial.staging"],
+    ["production", "Multica (Unofficial)", "net.recordingbeats.multica.unofficial"],
+  ])("keeps the fork identity for %s", (env, name, bundleIdentifier) => {
     vi.stubEnv("APP_ENV", env);
     vi.stubEnv("EXPO_BUNDLE_IDENTIFIER_DEV", undefined);
     vi.stubEnv("EXPO_BUNDLE_IDENTIFIER_STAGING", undefined);
@@ -43,7 +27,7 @@ describe("iOS scene lifecycle configuration", () => {
     expect(config.scheme).toBe("multica");
     expect(config.plugins).toContainEqual([
       "expo-build-properties",
-      { ios: { buildReactNativeFromSource: true, enableSceneSupport: true } },
+      { ios: { buildReactNativeFromSource: true } },
     ]);
   });
 

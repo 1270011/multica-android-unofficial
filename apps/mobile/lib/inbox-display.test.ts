@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { InboxItem, TimelineEntry } from "@multica/core/types";
 import {
   deduplicateInboxItems,
+  filterInboxView,
   getAutopilotQuotaBody,
   getInboxDisplayTitle,
   getInboxNavigationTarget,
@@ -175,33 +176,13 @@ describe("getAutopilotQuotaBody", () => {
   });
 });
 
-describe("getInboxNoticeBody", () => {
-  const joined = (details: InboxItem["details"]) =>
-    item({
-      issue_id: null,
-      type: "project_owner_joined",
-      title: "Secret Plan",
-      body: "Server fallback",
-      details,
-    });
-
-  it("names the workspace owner who joined a private project", () => {
-    const notice = joined({ project_id: "p1", joined_by: "Grace" });
-
-    expect(getInboxNoticeBody(notice)).toContain("Grace is a workspace owner");
-    expect(getInboxDisplayTitle(notice)).toBe("Secret Plan");
-    expect(getInboxNavigationTarget(notice, "acme", "history-1")).toEqual({
-      pathname: "/[workspace]/inbox/[id]",
-      params: { workspace: "acme", id: "inbox-1" },
-    });
-  });
-
-  it("keeps the server body when the name is missing, and other notices as they were", () => {
-    expect(getInboxNoticeBody(joined(null))).toBe("Server fallback");
-    expect(
-      getInboxNoticeBody(
-        item({ issue_id: null, type: "autopilot_paused", body: "Paused" }),
-      ),
-    ).toBe("Paused");
+describe("filterInboxView", () => {
+  const mk = (id: string, read: boolean) =>
+    ({ id, read, archived: false, created_at: "2026-01-01T00:00:00Z", type: "mentioned" }) as unknown as InboxItem;
+  it("keeps only unread rows for the unread view", () => {
+    const rows = [mk("a", true), mk("b", false)];
+    expect(filterInboxView(rows, "unread").map((r) => r.id)).toEqual(["b"]);
+    expect(filterInboxView(rows, "all").map((r) => r.id)).toEqual(["a", "b"]);
+    expect(filterInboxView(rows, "archived")).toBe(rows);
   });
 });

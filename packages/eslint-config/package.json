@@ -3,27 +3,18 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "scripts": {
-    "test": "node --test"
-  },
   "exports": {
     "./base": "./base.js",
-    "./react": "./react.js",
-    "./next": "./next.js",
-    "./control-shape": "./control-shape.js",
-    "./full-page-navigation": "./full-page-navigation.js",
-    "./reduced-motion": "./reduced-motion.js"
+    "./react": "./react.js"
   },
   "dependencies": {
     "@eslint/js": "^9.28.0",
     "typescript-eslint": "^8.35.0",
     "eslint-plugin-import-x": "^4.12.0",
     "eslint-plugin-react": "^7.37.0",
-    "eslint-plugin-react-hooks": "^5.2.0",
-    "@next/eslint-plugin-next": "^16.2.0"
+    "eslint-plugin-react-hooks": "^5.2.0"
   },
   "peerDependencies": {
-    "eslint": "^9.0.0",
-    "typescript": ">=4.8.4 <6.1.0"
+    "eslint": "^9.0.0"
   }
 }

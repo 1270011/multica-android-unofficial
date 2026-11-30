@@ -19,14 +19,28 @@
  * server-side draft endpoints, neither in scope for v1.
  */
 import { create } from "zustand";
+import type { TimelineEntry } from "@multica/core/types";
 
 export interface FailedCommentPayload {
+  /** Issue the comment belongs to — lets the detail screen pick its rows. */
+  issueId: string;
+  /** The optimistic timeline row, so it can be re-appended after a refetch
+   *  dropped it from the cache. */
+  entry: TimelineEntry;
   /** Markdown body the user typed. Re-used as the content of the retry. */
   content: string;
   /** Thread parent id for reply-mode submissions. */
   parentId?: string;
   /** Attachment ids the user uploaded and referenced in `content`. */
   attachmentIds?: string[];
+  /** Deselected agents of the original send; a retry must not start them. */
+  suppressAgentIds?: string[];
+  /** Time of the first POST that may have reached the server; "Retry"
+   *  passes it on so the resend checks for it first. */
+  sentAt?: string;
+  /** Server comments known at the first send; "Retry" passes them on so
+   *  the echo of an earlier attempt is not shown twice. */
+  knownIds?: ReadonlySet<string>;
   /** Human-readable error message from the failed mutation — surfaced
    *  inline so the user knows why the send didn't go through. */
   error: string;

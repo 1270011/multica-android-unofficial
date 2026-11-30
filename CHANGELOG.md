@@ -8,7 +8,7 @@ The baseline is the upstream Multica mobile client (`apps/mobile`) at tag `v0.13
 
 Supported server: Multica v0.13.0 (self-hosted).
 
-Update from 2.1.x: install the APK over the existing app; it keeps your server, sign-in and settings (same signing key, versionCode 5).
+Update from 2.1.x: install the APK over the existing app; it keeps your server, sign-in and settings (same signing key).
 
 ### Added – synced with upstream v0.13.0
 

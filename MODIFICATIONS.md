@@ -15,6 +15,8 @@ Modified by Multica Android (unofficial) contributors.
   `packages/eslint-config`, `packages/vitest-setup`, `LICENSE`, `NOTICE`.
   Server, web, desktop, documentation site, Docker and CI files of the
   upstream repository are not part of this repository.
+- The Multica License text refers to the upstream repository's `server/ee/`
+  and `packages/ee/` directories; those components are not part of this fork.
 
 ## Summary of changes
 
