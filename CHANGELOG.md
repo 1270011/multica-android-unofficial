@@ -2,7 +2,34 @@
 
 All notable changes of this unofficial Android app are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [Semantic Versioning](https://semver.org/).
 
-The baseline is the upstream Multica mobile client (`apps/mobile`) at tag `v0.6.1` of <https://github.com/multica-ai/multica>, which supports iOS only.
+The baseline is the upstream Multica mobile client (`apps/mobile`) at tag `v0.13.0` of <https://github.com/multica-ai/multica>, which supports iOS only.
+
+## [2.2.0] – 2026-11-30
+
+Supported server: Multica v0.13.0 (self-hosted).
+
+Update from 2.1.x: install the APK over the existing app; it keeps your server, sign-in and settings (same signing key).
+
+### Added – synced with upstream v0.13.0
+
+The app now follows upstream Multica `v0.13.0` (previously `v0.6.1`). Upstream features that come with this release include, among others:
+
+- **Squad handoffs.** Squad members can hand work over to each other directly. Automatic handoffs (daily/run limits, failed run) show a reason, and handoff notices stay out of your inbox.
+- **Issue relations.** Issues can be related to other issues, and an issue can wait for other issues to finish before it starts.
+- **Agents report in chat.** Agents come back to the chat to report on their work; you can add to a reply while it is running.
+- **Wakeup timing.** A wakeup's schedule can be changed from the issue where it belongs.
+- **Runtime usage by squad.** Usage statistics can be broken down by squad.
+- **Projects.** Projects can be organized into folders in the sidebar.
+- **Inbox.** Notifications can be snoozed for later.
+
+### Localization
+
+- German and Traditional Chinese translations were filled and updated for the screens upstream added since v0.6.1.
+
+### Internal
+
+- Ported the upstream test suite; removed upstream tests that reference surfaces this repository does not carry (server, `packages/ui`).
+- The default storage adapter enumerates keys through the Storage contract (`length`/`key(i)`) instead of `Object.keys`, so logout and workspace cleanup work with every storage implementation.
 
 ## [2.1.1] – 2026-11-22
 

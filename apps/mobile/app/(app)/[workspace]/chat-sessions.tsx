@@ -41,6 +41,7 @@ import type { ChatSessionAction } from "@/lib/chat-session-menu";
 import { useColorScheme } from "@/lib/use-color-scheme";
 import { THEME } from "@/lib/theme";
 import { cn } from "@/lib/utils";
+import { chatSessionDisplayTitle } from "@/lib/chat-session-title";
 import { useT } from "@/lib/i18n";
 
 type SessionView = "active" | "archived";

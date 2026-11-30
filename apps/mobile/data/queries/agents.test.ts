@@ -1,10 +1,14 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Agent } from "@multica/core/types";
+import { canDeleteProject } from "@multica/core/projects/deletion-permissions";
 
 import { setSocketLivenessSource } from "@/data/realtime/socket-liveness";
 import { AGENT_LIST_POLL_MS, agentListOptions, agentListPollInterval } from "./agents";
 
-vi.mock("@/data/api", () => ({ api: {} }));
+const mocks = vi.hoisted(() => ({ listAgents: vi.fn() }));
+vi.mock("@/data/api", () => ({ api: { listAgents: mocks.listAgents } }));
+
+beforeEach(() => vi.clearAllMocks());
 
 const online = { runtime_availability: "online" } as Agent;
 const unstable = { runtime_availability: "unstable" } as Agent;

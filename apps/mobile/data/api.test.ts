@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api } from "./api";
@@ -12,6 +13,35 @@ vi.mock("@/lib/client-os", () => ({ CLIENT_OS: "android" }));
 
 // The real store pulls in expo-secure-store; the client only needs the slug.
 vi.mock("@/data/workspace-store", () => ({ getCurrentSlug: () => null }));
+
+describe("api.listAgents", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each([
+    [undefined, "/api/agents"],
+    [{ includeArchived: false }, "/api/agents"],
+    [{ includeArchived: true }, "/api/agents?include_archived=true"],
+  ])("with %j requests %s", async (opts, path) => {
+    const fetchMock = vi.fn(async () => Response.json([]));
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(api.listAgents(opts)).resolves.toEqual([]);
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(`https://api.example.test${path}`, expect.any(Object));
+  });
+});
+
+// The server leaves guests out of the member list unless the caller declares
+// it can render them; useIsGuest reads the caller's own row from that list.
+describe("api.listMembers", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("advertises the guest capability", async () => {
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => Response.json([]));
+    vi.stubGlobal("fetch", fetchMock);
+    await api.listMembers("ws-1");
+    const headers = fetchMock.mock.calls[0]?.[1]?.headers as Record<string, string>;
+    expect(headers["X-Client-Capabilities"]).toBe("workspace-guests-v1");
+  });
+});
 
 describe("api.deleteComment", () => {
   const fetchMock = vi.fn(async () => new Response(null, { status: 204 }));

@@ -2,7 +2,7 @@
 
 <p align="center"><img src="docs/social-preview.png" alt="Multica for Android (unofficial) – inbox, issues, Kanban board and agent chat on your phone" width="100%"></p>
 
-> **v2.1.1:** attachments open on self-hosted servers and the "Issues" tab is fixed. **v2.1.0:** tables in the chat without clipping, a Reply button with a preview of which agents a comment starts, @-mentions with chips and a "Frequent" section, hiding people and agents, a title filter with optional silent push, and chat and new issues from the agent view → [Changelog](CHANGELOG.md) · [Known issues](KNOWN_ISSUES.md)
+> **v2.2.0:** synced with upstream Multica v0.13.0 — squad handoffs, issue relations and waiting issues, agents reporting in chat, wakeup rescheduling, runtime usage by squad, project folders and inbox snoozing. **v2.1.x:** attachments on self-hosted servers, tables in the chat, replies and @-mentions, hiding people and agents, a title filter, and chat and new issues from the agent view → [Changelog](CHANGELOG.md) · [Known issues](KNOWN_ISSUES.md)
 
 [![Release](https://img.shields.io/github/v/release/1270011/multica-android-unofficial?include_prereleases&sort=semver)](https://github.com/1270011/multica-android-unofficial/releases)
 [![License](https://img.shields.io/badge/license-Multica%20License%20(Apache--2.0%20based)-blue)](LICENSE)
@@ -85,7 +85,7 @@ Not in the app yet: agent, skill and runtime configuration, creating and editing
 
 ## Requirements
 
-- **Your own Multica instance** – self-hosted or Multica Cloud – and an account on it. The app was developed and tested against a self-hosted Multica server **v0.6.1**. Other server versions and Multica Cloud may work but are not tested.
+- **Your own Multica instance** – self-hosted or Multica Cloud – and an account on it. The app is synced with the upstream Multica mobile client **v0.13.0**; so far it was developed and tested against a self-hosted Multica server **v0.6.1**. Newer server versions and Multica Cloud may work but are not tested.
 - An Android phone or tablet with **Android 7.0 or newer** (API 24) and an **ARM** processor (`arm64-v8a` or `armeabi-v7a`). That covers practically all phones and tablets. x86 / x86_64 devices and x86 emulators are not supported by the release APK.
 
 ## Installation
@@ -124,7 +124,7 @@ No. It is an independent, community-made Android port of the official mobile cli
 Not in the OSI sense. The app is source-available (Multica License, Apache-2.0-based): the complete source is in this repository under the same license as upstream Multica – the Apache License 2.0 together with additional conditions. For example, Multica's name, logo and attribution must stay unchanged in the app, and running a Multica-based hosted service for third parties needs a commercial license from Index Labs. Within those terms you can read, build, modify and contribute to the code. See [License](#license).
 
 **Does it work with self-hosted Multica?**
-Yes – that is what it was built and tested with (Multica v0.6.1). Enter your server URL on first start. Servers behind Cloudflare Access and servers with a private CA are supported as well.
+Yes – that is what it was built and tested with (Multica v0.6.1; the app code is now synced with upstream v0.13.0). Enter your server URL on first start. Servers behind Cloudflare Access and servers with a private CA are supported as well.
 
 **Does it work with Multica Cloud?**
 It should, because the server URL is not built in, but the cloud has not been tested. Feedback is welcome.
@@ -289,7 +289,7 @@ Connect the app to your Multica server. You then see agent results and questions
 Multica can run AI coding agents such as Claude Code on its runtimes. Whatever agents your Multica server runs, this app shows their issues, comments, runs and chat sessions on Android. The app itself does not run agents; it is a client for your Multica server.
 
 **Is there a self-hosted issue tracker Android app for Multica?**
-Yes. The app was built and tested against a self-hosted Multica server (v0.6.1). It contains no server address; you enter your own URL, and it supports servers on a LAN, behind a VPN, behind Cloudflare Access or with a private CA.
+Yes. The app was built and tested against a self-hosted Multica server (v0.6.1) and is synced with the upstream v0.13.0 client. It contains no server address; you enter your own URL, and it supports servers on a LAN, behind a VPN, behind Cloudflare Access or with a private CA.
 
 **Does it need Google Play Services or Firebase?**
 No. Notifications come from a WebSocket connection to your own server.
@@ -309,7 +309,7 @@ Settings and management closer to the web app, the remaining [known issues](KNOW
 
 ## Roadmap
 
-**v2.1.1** fixed opening attachments on self-hosted servers and the "Issues" tab; **v2.1.0** brought readable tables in the chat, replies and @-mentions closer to the web app, hiding people and agents, a title filter and chat and new issues from the agent view; **v2.0.0** the tablet layout, saved views, batch actions, wakeups, autopilots and runtimes (see [CHANGELOG.md](CHANGELOG.md)). Next: settings and management closer to the web app, the remaining [known issues](KNOWN_ISSUES.md), and more end-to-end tests. There are no dates yet.
+**v2.2.0** synced the app with upstream Multica v0.13.0 (squad handoffs, issue relations and waiting issues, agents reporting in chat, wakeup rescheduling, runtime usage by squad, project folders, inbox snoozing); **v2.1.1** fixed opening attachments on self-hosted servers and the "Issues" tab; **v2.1.0** brought readable tables in the chat, replies and @-mentions closer to the web app, hiding people and agents, a title filter and chat and new issues from the agent view; **v2.0.0** the tablet layout, saved views, batch actions, wakeups, autopilots and runtimes (see [CHANGELOG.md](CHANGELOG.md)). Next: settings and management closer to the web app, the remaining [known issues](KNOWN_ISSUES.md), and more end-to-end tests. There are no dates yet.
 
 ## Build from source
 
@@ -339,7 +339,7 @@ Notes:
 ## Relationship to Multica
 
 - Upstream project: <https://github.com/multica-ai/multica>
-- This app is based on the upstream mobile client at tag **v0.6.1**. Changes are listed in [CHANGELOG.md](CHANGELOG.md).
+- This app is based on the upstream mobile client at tag **v0.13.0**. Changes are listed in [CHANGELOG.md](CHANGELOG.md).
 - We want to offer generally useful changes back to upstream as small pull requests. Product decisions, support for the Multica server, and the official apps stay with the Multica team.
 - Please report problems with this app here, not in the Multica repository.
 

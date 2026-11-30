@@ -30,7 +30,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     // CHANGELOG.md). Release builds may override them with
     // ANDROID_VERSION_NAME and ANDROID_VERSION_CODE; Android refuses to
     // update an installed app to a lower or equal versionCode.
-    version: process.env.ANDROID_VERSION_NAME || "2.1.1",
+    version: process.env.ANDROID_VERSION_NAME || "2.2.0",
     // Portrait and landscape. MainActivity keeps
     // orientation|screenSize in configChanges, so turning the phone does not
     // recreate it; layouts react through lib/breakpoints.ts.
@@ -69,7 +69,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       bundleIdentifier: isProd
         ? (process.env.EXPO_BUNDLE_IDENTIFIER_PROD ?? "net.recordingbeats.multica.unofficial")
         : isStaging
-          ? "net.recordingbeats.multica.unofficial.staging"
+          ? (process.env.EXPO_BUNDLE_IDENTIFIER_STAGING ?? "net.recordingbeats.multica.unofficial.staging")
           : (process.env.EXPO_BUNDLE_IDENTIFIER_DEV ?? "net.recordingbeats.multica.unofficial.dev"),
     },
     android: {
@@ -77,7 +77,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       // single sideloaded APK, so there is no dev/staging/prod side-by-side
       // install to keep apart (that is what the iOS suffixes above do).
       package: "net.recordingbeats.multica.unofficial",
-      versionCode: Number.parseInt(process.env.ANDROID_VERSION_CODE ?? "4", 10),
+      versionCode: Number.parseInt(process.env.ANDROID_VERSION_CODE ?? "5", 10),
       adaptiveIcon: {
         foregroundImage: "./assets/icon.png",
         backgroundColor: "#ffffff",
@@ -106,6 +106,8 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     },
     plugins: [
       "expo-router",
+      "expo-image",
+      "expo-localization",
       "expo-secure-store",
       "@react-native-community/datetimepicker",
       "react-native-enriched-markdown",

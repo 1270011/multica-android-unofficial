@@ -48,7 +48,14 @@ import {
 import { hiddenActorCount, titleFilterSummary } from "@/lib/view-prefs";
 
 const THEME_OPTIONS: ThemePreference[] = ["light", "dark", "system"];
-const LANGUAGE_OPTIONS: LocalePreference[] = ["system", "en", "de", "zh-Hans"];
+const LANGUAGE_OPTIONS: LocalePreference[] = [
+  "system",
+  "en",
+  "de",
+  "zh-Hans",
+  "zh-Hant",
+];
+
 
 function initialsOf(name: string | undefined): string {
   if (!name) return "?";
@@ -88,6 +95,7 @@ export default function SettingsPage() {
     en: t("language.english"),
     de: t("language.german"),
     "zh-Hans": t("language.chinese_simplified"),
+    "zh-Hant": t("language.chinese_traditional"),
   };
 
   const onSwitch = async (ws: Workspace) => {

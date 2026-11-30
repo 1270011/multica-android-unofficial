@@ -36,6 +36,8 @@ These rules apply to the Android app in `apps/mobile/`. Paths below are relative
 
 ### Sheets and navigation
 
+- Import navigation hooks, theme providers, and theme values from `expo-router`. Its bundled navigation context is separate from `@react-navigation/*`; direct imports from those packages are lint errors.
+
 | Content | Container |
 | --- | --- |
 | Confirmation | `Alert.alert` |

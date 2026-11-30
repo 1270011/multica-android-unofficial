@@ -1,7 +1,6 @@
 /**
- * Long-press handler for a comment bubble. Exposes `onLongPress` (drives a
- * native iOS ActionSheetIOS) and `isPressed` (drives the caller's highlight
- * ring while the sheet is on screen).
+ * Native long-press actions for a comment bubble, with a pressed highlight
+ * while the sheet is visible. Reply targets the inline composer.
  *
  * iOS-native first per apps/mobile/CLAUDE.md §UI components → waterfall step
  * 1: `ActionSheetIOS.showActionSheetWithOptions`. Zero custom layout, zero

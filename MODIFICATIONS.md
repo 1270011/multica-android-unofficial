@@ -10,11 +10,13 @@ Modified by Multica Android (unofficial) contributors.
 
 ## Base
 
-- Upstream: Multica `v0.6.1` (upstream commit `2ea01ae4e`).
+- Upstream: Multica `v0.13.0` (upstream commit `35b54a374`).
 - Taken over: `apps/mobile`, `packages/core`, `packages/tsconfig`,
-  `packages/eslint-config`, `LICENSE`, `NOTICE`. Server, web, desktop,
-  documentation site, Docker and CI files of the upstream repository are not
-  part of this repository.
+  `packages/eslint-config`, `packages/vitest-setup`, `LICENSE`, `NOTICE`.
+  Server, web, desktop, documentation site, Docker and CI files of the
+  upstream repository are not part of this repository.
+- The Multica License text refers to the upstream repository's `server/ee/`
+  and `packages/ee/` directories; those components are not part of this fork.
 
 ## Summary of changes
 
@@ -52,12 +54,21 @@ Modified by Multica Android (unofficial) contributors.
   push (also in `apps/mobile/modules/rb-notify`), chat and new issue from
   the agent detail, and new settings screens under
   `apps/mobile/app/(app)/[workspace]/more/settings/`. No new dependencies.
+- Version 2.2.0 (see `CHANGELOG.md`): re-synced the fork onto upstream
+  `v0.13.0` (previously `v0.6.1`), keeping the Android build, the unofficial
+  identity, the notification module and every fork-only feature. Upstream
+  additions adopted by this release include the markdown image-sequence
+  pipeline (HTML block images join the lightbox sequence), deep-link
+  highlighting for inbox entries, squad handoffs, issue relations, runtime
+  usage by squad and the updated API surfaces. The German and Traditional
+  Chinese locales were filled for the strings upstream added since v0.6.1.
+
 - Comments only (no values or code changed): the `.env*` files,
   `app.config.ts`, `lib/debug-token-login.ts` and
   `scripts/check-release-bundle.sh` in `apps/mobile` no longer refer to
   iPhone-only scripts, the desktop/web apps or a missing `docs/ANDROID.md`.
 
-## Modified files (190)
+## Modified files (212)
 
 - `.gitattributes`
 - `.gitignore`
@@ -69,6 +80,7 @@ Modified by Multica Android (unofficial) contributors.
 - `apps/mobile/.gitignore`
 - `apps/mobile/AGENTS.md`
 - `apps/mobile/README.md`
+- `apps/mobile/app.config.test.ts`
 - `apps/mobile/app.config.ts`
 - `apps/mobile/app/(app)/[workspace]/(tabs)/_layout.tsx`
 - `apps/mobile/app/(app)/[workspace]/(tabs)/chat.tsx`
@@ -135,7 +147,9 @@ Modified by Multica Android (unofficial) contributors.
 - `apps/mobile/components/issue/pickers/project-picker-body.tsx`
 - `apps/mobile/components/issue/pickers/status-picker-body.tsx`
 - `apps/mobile/components/issue/run-row.tsx`
+- `apps/mobile/components/issue/run-transcript.tsx`
 - `apps/mobile/components/issue/submit-issue-button.tsx`
+- `apps/mobile/components/issue/timeline-list.test.ts`
 - `apps/mobile/components/issue/timeline-list.tsx`
 - `apps/mobile/components/nav/more-tab-dropdown.tsx`
 - `apps/mobile/components/project/pickers/project-lead-picker-body.tsx`
@@ -204,6 +218,9 @@ Modified by Multica Android (unofficial) contributors.
 - `apps/mobile/lib/attachment-url.test.ts`
 - `apps/mobile/lib/attachment-url.ts`
 - `apps/mobile/lib/auth-error.ts`
+- `apps/mobile/lib/composer-actions.test.ts`
+- `apps/mobile/lib/composer-actions.ts`
+- `apps/mobile/lib/failure-reason-label.test.ts`
 - `apps/mobile/lib/group-issues-by-status.test.ts`
 - `apps/mobile/lib/i18n/config.tsx`
 - `apps/mobile/lib/i18n/resources.test.ts`
@@ -215,6 +232,7 @@ Modified by Multica Android (unofficial) contributors.
 - `apps/mobile/lib/issue-status.test.ts`
 - `apps/mobile/lib/issue-status.ts`
 - `apps/mobile/lib/markdown/code-block.tsx`
+- `apps/mobile/lib/markdown/image-sequence.test.ts`
 - `apps/mobile/lib/markdown/index.ts`
 - `apps/mobile/lib/markdown/lightbox-provider.tsx`
 - `apps/mobile/lib/markdown/markdown-image.tsx`
@@ -222,6 +240,9 @@ Modified by Multica Android (unofficial) contributors.
 - `apps/mobile/lib/markdown/shiki.ts`
 - `apps/mobile/lib/markdown/split-markdown.ts`
 - `apps/mobile/lib/parse-response.ts`
+- `apps/mobile/lib/run-transcript.test.ts`
+- `apps/mobile/lib/run-transcript.ts`
+- `apps/mobile/lib/theme.ts`
 - `apps/mobile/lib/time-ago.ts`
 - `apps/mobile/lib/timeline-thread.ts`
 - `apps/mobile/lib/use-native-search-bar.ts`
@@ -241,23 +262,37 @@ Modified by Multica Android (unofficial) contributors.
 - `apps/mobile/locales/zh-Hans/navigation.json`
 - `apps/mobile/locales/zh-Hans/settings.json`
 - `apps/mobile/locales/zh-Hans/workspace.json`
+- `apps/mobile/locales/zh-Hant/auth.json`
+- `apps/mobile/locales/zh-Hant/chat.json`
+- `apps/mobile/locales/zh-Hant/common.json`
+- `apps/mobile/locales/zh-Hant/inbox.json`
+- `apps/mobile/locales/zh-Hant/issues.json`
+- `apps/mobile/locales/zh-Hant/navigation.json`
+- `apps/mobile/locales/zh-Hant/settings.json`
+- `apps/mobile/locales/zh-Hant/workspace.json`
 - `apps/mobile/metro.config.js`
 - `apps/mobile/package.json`
 - `apps/mobile/vitest.config.ts`
 - `package.json`
+- `packages/core/api/schemas.ts`
 - `packages/core/package.json`
+- `packages/core/platform/storage.ts`
+- `packages/core/types/agent.ts`
+- `packages/core/types/index.ts`
 - `packages/eslint-config/package.json`
 - `pnpm-lock.yaml`
 - `pnpm-workspace.yaml`
 
 ## Added files (541)
 
-Files that do not exist in upstream `v0.6.1`.
+Files that do not exist in upstream `v0.13.0`.
 
 - `.github/release-notes/v2.1.0.md`
+- `.github/workflows/release-apk.yml`
 - `.gitleaks.toml`
 - `CHANGELOG.md`
 - `KNOWN_ISSUES.md`
+- `MODIFICATIONS.md`
 - `apps/mobile/app/(app)/[workspace]/agent/[id].tsx`
 - `apps/mobile/app/(app)/[workspace]/agent/[id]/chat.tsx`
 - `apps/mobile/app/(app)/[workspace]/autopilots/[id].tsx`
@@ -338,7 +373,6 @@ Files that do not exist in upstream `v0.6.1`.
 - `apps/mobile/components/issue/pickers/picker-hidden-section.tsx`
 - `apps/mobile/components/issue/pickers/use-batch-picker.ts`
 - `apps/mobile/components/issue/reply-suggestion-chip.tsx`
-- `apps/mobile/components/issue/run-transcript.tsx`
 - `apps/mobile/components/issue/sort-section.tsx`
 - `apps/mobile/components/issue/sub-issues-section.tsx`
 - `apps/mobile/components/issue/system-wakeup-row.tsx`
@@ -523,8 +557,6 @@ Files that do not exist in upstream `v0.6.1`.
 - `apps/mobile/lib/comment-trigger-preview.ts`
 - `apps/mobile/lib/compose-message-content.test.ts`
 - `apps/mobile/lib/compose-message-content.ts`
-- `apps/mobile/lib/composer-actions.test.ts`
-- `apps/mobile/lib/composer-actions.ts`
 - `apps/mobile/lib/composer-chip-target.test.ts`
 - `apps/mobile/lib/composer-chip-target.ts`
 - `apps/mobile/lib/cpu-budget.test.ts`
@@ -639,6 +671,7 @@ Files that do not exist in upstream `v0.6.1`.
 - `apps/mobile/lib/notify/title-mute.test.ts`
 - `apps/mobile/lib/notify/title-mute.ts`
 - `apps/mobile/lib/notify/use-notify-bridge.ts`
+- `apps/mobile/lib/open-attachment.ts`
 - `apps/mobile/lib/otp-paste.test.ts`
 - `apps/mobile/lib/otp-paste.ts`
 - `apps/mobile/lib/parse-response.test.ts`
@@ -657,8 +690,6 @@ Files that do not exist in upstream `v0.6.1`.
 - `apps/mobile/lib/route-restore.test.ts`
 - `apps/mobile/lib/route-restore.ts`
 - `apps/mobile/lib/run-transcript-i18n.test.ts`
-- `apps/mobile/lib/run-transcript.test.ts`
-- `apps/mobile/lib/run-transcript.ts`
 - `apps/mobile/lib/runtime-detail.test.ts`
 - `apps/mobile/lib/runtime-detail.ts`
 - `apps/mobile/lib/runtime-list-texts.test.ts`
@@ -674,6 +705,8 @@ Files that do not exist in upstream `v0.6.1`.
 - `apps/mobile/lib/system-wakeup.ts`
 - `apps/mobile/lib/thread-reply.test.ts`
 - `apps/mobile/lib/thread-reply.ts`
+- `apps/mobile/lib/timeline-jump.test.ts`
+- `apps/mobile/lib/timeline-jump.ts`
 - `apps/mobile/lib/timeline-thread.test.ts`
 - `apps/mobile/lib/title-filter-screen.test.ts`
 - `apps/mobile/lib/title-filter-screen.ts`
@@ -796,12 +829,16 @@ Files that do not exist in upstream `v0.6.1`.
 - `docs/technik/ping-rule-vectors.json`
 - `patches/react-native-screens@4.23.0.patch`
 
-## Removed files (4)
+## Removed files (8)
 
-Files of the taken-over packages that exist in upstream `v0.6.1` but were
+Files of the taken-over packages that exist in upstream `v0.13.0` but were
 removed in this repository.
 
+- `apps/mobile/app/(app)/[workspace]/issue/[id]/run/[taskId].tsx`
+- `apps/mobile/components/inbox/inbox-screen.test.ts`
 - `apps/mobile/data/stores/issues-view-store.ts`
 - `apps/mobile/lib/filter-issues.ts`
 - `apps/mobile/lib/use-clear-filters-on-workspace-change.ts`
+- `packages/core/appearance/theme-check.test.ts`
+- `packages/core/quick-actions/body.test.ts`
 - `packages/eslint-config/next.js`

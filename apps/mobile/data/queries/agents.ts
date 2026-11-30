@@ -30,10 +30,12 @@ export function agentListPollInterval(
   return online && !socketLive ? AGENT_LIST_POLL_MS : false;
 }
 
-export const agentListOptions = (wsId: string | null) =>
+export const agentListOptions = (wsId: string | null, opts?: { includeArchived?: boolean }) =>
   queryOptions({
-    queryKey: ["agents", wsId] as const,
-    queryFn: ({ signal }) => api.listAgents({ signal }),
+    queryKey: opts?.includeArchived
+      ? ["agents", wsId, { includeArchived: true }] as const
+      : ["agents", wsId] as const,
+    queryFn: ({ signal }) => api.listAgents({ signal, includeArchived: opts?.includeArchived }),
     enabled: !!wsId,
     refetchInterval: (query) =>
       agentListPollInterval(query.state.data, isSocketLive()),

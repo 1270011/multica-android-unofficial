@@ -17,17 +17,27 @@ function readLocale(locale: string): [string, unknown][] {
     ]);
 }
 
-function flatten(value: unknown, prefix = ""): Set<string> {
-  const keys = new Set<string>();
+function flattenEntries(
+  value: unknown,
+  prefix = "",
+): Map<string, string> {
+  const entries = new Map<string, string>();
+  if (typeof value === "string") {
+    entries.set(prefix, value);
+    return entries;
+  }
   if (typeof value !== "object" || value === null) {
-    keys.add(prefix);
-    return keys;
+    return entries;
   }
   for (const [key, child] of Object.entries(value)) {
     const nextKey = prefix ? `${prefix}.${key}` : key;
-    for (const childKey of flatten(child, nextKey)) keys.add(childKey);
+    for (const [k, v] of flattenEntries(child, nextKey)) entries.set(k, v);
   }
-  return keys;
+  return entries;
+}
+
+function placeholdersOf(text: string): string[] {
+  return [...new Set([...text.matchAll(/\{\{\s*(\w+)\s*\}\}/g)].map((m) => m[1]!))].sort();
 }
 
 describe("mobile i18n resources", () => {
@@ -36,7 +46,7 @@ describe("mobile i18n resources", () => {
       .readdirSync(path.join(LOCALES_ROOT, "en"))
       .filter((file) => file.endsWith(".json"))
       .sort();
-    for (const locale of ["zh-Hans", "de"]) {
+    for (const locale of ["zh-Hans", "de", "zh-Hant"]) {
       const namespaces = fs
         .readdirSync(path.join(LOCALES_ROOT, locale))
         .filter((file) => file.endsWith(".json"))
@@ -45,18 +55,20 @@ describe("mobile i18n resources", () => {
     }
   });
 
-  it.each(["zh-Hans", "de"])("keeps %s keys aligned with English", (locale) => {
+
+  it.each(["zh-Hans", "de", "zh-Hant"])("keeps %s keys aligned with English", (locale) => {
     const enResources = readLocale("en");
     const zhResources = new Map(readLocale(locale));
+
 
     for (const [namespace, value] of enResources) {
       const zhValue = zhResources.get(namespace);
       expect(zhValue, `missing zh-Hans namespace: ${namespace}`).toBeDefined();
-      const enKeys = flatten(value);
-      const zhKeys = flatten(zhValue);
+      const enKeys = flattenEntries(value);
+      const zhKeys = flattenEntries(zhValue);
       // i18next plural rules use `_one` / `_other`; Chinese has only `_other`,
       // German may add `_one` where English only ships `_other`.
-      const missing = [...enKeys].filter((key) => {
+      const missing = [...enKeys.keys()].filter((key) => {
         if (zhKeys.has(key)) return false;
         if (key.endsWith("_one") && zhKeys.has(`${key.slice(0, -4)}_other`)) {
           return false;
@@ -68,7 +80,7 @@ describe("mobile i18n resources", () => {
         `missing zh-Hans keys in ${namespace}`,
       ).toEqual([]);
       expect(
-        [...zhKeys].filter((key) => {
+        [...zhKeys.keys()].filter((key) => {
           if (enKeys.has(key)) return false;
           if (key.endsWith("_one") && enKeys.has(`${key.slice(0, -4)}_other`)) {
             return false;

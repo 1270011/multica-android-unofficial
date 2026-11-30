@@ -131,15 +131,16 @@ export function CommentCard({
   // Inbox deep-link target inside a resolved thread expands automatically —
   // otherwise tapping a notification would just reveal a bar with no content
   // and force the user to tap again.
-  useEffect(() => {
-    if (!resolved || !highlightedCommentId) return;
-    if (
-      highlightedCommentId === entry.id ||
-      replies.some((r) => r.id === highlightedCommentId)
-    ) {
-      setExpanded(true);
-    }
-  }, [resolved, highlightedCommentId, entry.id, replies]);
+  const highlightsThread = !!highlightedCommentId && (
+    highlightedCommentId === entry.id ||
+    replies.some((r) => r.id === highlightedCommentId)
+  );
+  const autoExpandTarget = resolved && highlightsThread ? highlightedCommentId : null;
+  const [previousExpandTarget, setPreviousExpandTarget] = useState<typeof autoExpandTarget>(null);
+  if (previousExpandTarget !== autoExpandTarget) {
+    setPreviousExpandTarget(autoExpandTarget);
+    if (autoExpandTarget) setExpanded(true);
+  }
 
   const visibleReplies = replies.filter((reply) => !isDeletedComment(reply));
   const { getName } = useActorLookup();
@@ -300,17 +301,17 @@ function ResolvedThreadBar({
         className="flex-row items-center gap-2.5 px-4 py-3 rounded-xl bg-surface-1 active:opacity-70"
         style={continuousCorners}
         accessibilityRole="button"
-        accessibilityLabel={t(
-          total === 1 ? "resolved.a11y_folded_one" : "resolved.a11y_folded_other",
-          { authors: authorsLabel, count: total },
-        )}
+        accessibilityLabel={t("resolved.a11y_folded", {
+          authors: authorsLabel,
+          count: total,
+        })}
       >
         <Ionicons name="checkmark-circle" size={18} color={mutedFg} />
         <Text
           className="flex-1 text-sm text-muted-foreground"
           numberOfLines={1}
         >
-          {t(total === 1 ? "resolved.summary_one" : "resolved.summary_other", {
+          {t("resolved.summary", {
             count: total,
             authors: authorsLabel,
           })}
@@ -460,6 +461,7 @@ function CommentBody({
   // normal server-backed comment OR an in-flight optimistic. Only set when
   // the matching `useCreateComment` mutation errored and the entry was
   // intentionally left in the cache to surface inline retry.
+  const { t } = useT("issues");
   const failed = useFailedCommentsStore((s) => s.failed[entry.id]);
   // Still queued / in flight (offline: TanStack holds the mutation until
   // the network is back). Rendered with a "Sending…" hint instead of the
@@ -561,7 +563,7 @@ function CommentBody({
     // placeholder in packages/views/issues/components/comment-card.tsx.
     return (
       <Text className="text-sm italic text-muted-foreground">
-        This comment was deleted
+        {t("comments.deleted")}
       </Text>
     );
   }

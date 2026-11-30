@@ -12,6 +12,13 @@ export const defaultStorage: StorageAdapter = {
   },
   keys: () => {
     if (typeof window === "undefined") return [];
-    return Object.keys(localStorage);
+    // Enumerate via the Storage contract (length + key(i)) rather than
+    // Object.keys: the vitest-setup in-memory Storage keeps entries in a
+    // private Map, so its method names — not the stored keys — are what is
+    // enumerable on the instance. Real jsdom/browsers expose both routes.
+    return Array.from(
+      { length: localStorage.length },
+      (_, i) => localStorage.key(i) ?? "",
+    );
   },
 };
